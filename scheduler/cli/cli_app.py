@@ -1,0 +1,55 @@
+from console_io import ConsoleIO
+from session_state import SessionState
+from auth_menu import AuthMenu
+from profile_menu import ProfileMenu
+from group_menu import GroupMenu
+from scheduling_menu import SchedulingMenu
+from controllers import AuthController
+
+
+class CLIApp:
+    def __init__(
+        self,
+        io: ConsoleIO,
+        session_state: SessionState,
+        auth_menu: AuthMenu,
+        profile_menu: ProfileMenu,
+        group_menu: GroupMenu,
+        scheduling_menu: SchedulingMenu,
+        auth_controller: AuthController,
+    ) -> None:
+        self.io = io
+        self.session_state = session_state
+        self.auth_menu = auth_menu
+        self.profile_menu = profile_menu
+        self.group_menu = group_menu
+        self.scheduling_menu = scheduling_menu
+        self.auth_controller = auth_controller
+
+    def run(self) -> None:
+        while True:
+            if not self.session_state.is_authenticated():
+                self.auth_menu.show_guest_menu()
+            else:
+                self._show_main_menu()
+
+    def _show_main_menu(self) -> None:
+        self.io.print_output("=== Main Menu ===")
+        choice = self.io.prompt_choice(
+            [
+                "Profile & Availability",
+                "Group Management",
+                "Scheduling & Meetings",
+                "Log Out",
+            ]
+        )
+        if choice == 1:
+            self.profile_menu.show()
+        elif choice == 2:
+            self.group_menu.show()
+        elif choice == 3:
+            self.scheduling_menu.show()
+        elif choice == 4:
+            token = self.session_state.get_token()
+            self.io.print_output(self.auth_controller.handle_logout(token))
+            self.session_state.clear()
