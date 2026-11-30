@@ -1,14 +1,12 @@
 from __future__ import annotations
 
-from base_menu import BaseMenu
-from console_io import ConsoleIO
-from session_state import SessionState
-from controllers import (
-    AuthController,
-    UserController,
-    PasswordRecoveryController,
-    MembershipController,
-)
+from scheduler.cli.base_menu import BaseMenu
+from scheduler.cli.console_io import ConsoleIO
+from scheduler.cli.session_state import SessionState
+from scheduler.controllers.auth_controller import AuthController
+from scheduler.controllers.user_controller import UserController
+from scheduler.controllers.password_recovery_controller import PasswordRecoveryController
+from scheduler.controllers.membership_controller import MembershipController
 
 
 class AuthMenu(BaseMenu):
