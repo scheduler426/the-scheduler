@@ -1,10 +1,12 @@
-from console_io import ConsoleIO
-from session_state import SessionState
-from auth_menu import AuthMenu
-from profile_menu import ProfileMenu
-from group_menu import GroupMenu
-from scheduling_menu import SchedulingMenu
-from controllers import AuthController
+from __future__ import annotations
+
+from scheduler.cli.console_io import ConsoleIO
+from scheduler.cli.session_state import SessionState
+from scheduler.cli.auth_menu import AuthMenu
+from scheduler.cli.profile_menu import ProfileMenu
+from scheduler.cli.group_menu import GroupMenu
+from scheduler.cli.scheduling_menu import SchedulingMenu
+from scheduler.controllers.auth_controller import AuthController
 
 
 class CLIApp:
