@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-from base_menu import BaseMenu
-from console_io import ConsoleIO
-from session_state import SessionState
-from controllers import (
-    GroupController,
-    GroupFileController,
-    MembershipController,
-)
+from scheduler.cli.base_menu import BaseMenu
+from scheduler.cli.console_io import ConsoleIO
+from scheduler.cli.session_state import SessionState
+from scheduler.controllers.group_controller import GroupController
+from scheduler.controllers.group_file_controller import GroupFileController
+from scheduler.controllers.membership_controller import MembershipController
+from scheduler.controllers.notification_controller import NotificationController
 
 
 class GroupMenu(BaseMenu):
