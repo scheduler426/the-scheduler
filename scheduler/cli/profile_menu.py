@@ -3,10 +3,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
-from base_menu import BaseMenu
-from console_io import ConsoleIO
-from session_state import SessionState
-from controllers import AuthController, UserController
+from scheduler.cli.base_menu import BaseMenu
+from scheduler.cli.console_io import ConsoleIO
+from scheduler.cli.session_state import SessionState
+from scheduler.controllers.auth_controller import AuthController
+from scheduler.controllers.availability_controller import AvailabilityController
+from scheduler.controllers.user_controller import UserController
 
 
 @dataclass
