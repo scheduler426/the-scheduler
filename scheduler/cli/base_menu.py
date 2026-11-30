@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from console_io import ConsoleIO
-from session_state import SessionState
-from controllers import GroupController
+from scheduler.cli.console_io import ConsoleIO
+from scheduler.cli.session_state import SessionState
+from scheduler.controllers.group_controller import GroupController
 
 
 class BaseMenu:
