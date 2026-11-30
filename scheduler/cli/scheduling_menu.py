@@ -235,7 +235,7 @@ class SchedulingMenu(BaseMenu):
             if meeting_id is None:
                 self.io.print_output("Reminder setup cancelled.")
                 return
-            remind_at = self.io.prompt_date_time("Reminder Date & Time")
+            remind_at = self.io.prompt_optional_date_time("Reminder Date & Time")
             self.io.print_output(self.meeting_controller.handle_set_reminder(token, meeting_id, remind_at))
 
         elif choice == 5:
@@ -254,7 +254,7 @@ class SchedulingMenu(BaseMenu):
             return
 
         self.io.print_output(self.meeting_controller.handle_get_my_meetings(token))
-        meeting_id = self.io.prompt_int("Meeting Slot ID with conflict")
+        meeting_id = self.io.prompt_optional_int("Meeting Slot ID with conflict")
         if not any(m.slot_id == meeting_id for m in meetings):
             self.io.print_output(f"Meeting Slot ID {meeting_id} does not exist.")
             return
@@ -277,7 +277,7 @@ class SchedulingMenu(BaseMenu):
             return
 
         self.io.print_output(self.meeting_controller.handle_get_my_meetings(token))
-        meeting_id = self.io.prompt_int("Meeting Slot ID to cancel")
+        meeting_id = self.io.prompt_optional_int("Meeting Slot ID to cancel")
         target_meeting = next((m for m in meetings if m.slot_id == meeting_id), None)
         if not target_meeting:
             self.io.print_output(f"Meeting Slot ID {meeting_id} does not exist.")
