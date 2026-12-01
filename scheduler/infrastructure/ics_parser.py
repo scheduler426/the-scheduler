@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+import re
+from datetime import datetime, timedelta
 
 from scheduler.domain.calendar_parser import CalendarParser
 from scheduler.domain.time_slot import TimeSlot
 
 
 class IcsParser(CalendarParser):
+    # P1W, P1DT2H, PT1H15M, and the same forms with a leading + or -.
+    _DURATION = re.compile(
+        r"^([+-])?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$"
+    )
     # Join any line that starts with a space or tab onto the line before it
     def _unfold(self, fileBytes: bytes) -> list[str]:
         lines = []
@@ -36,19 +41,44 @@ class IcsParser(CalendarParser):
         except ValueError:
             return None
         
+    # Turn PT1H15M, P1D, or P1W into a length. Zero, negative, and junk return None.
+    def _toDuration(self, value: str) -> timedelta | None:
+        match = self._DURATION.match(value.strip())
+        if match is None:
+            return None
+        sign, weeks, days, hours, minutes, seconds = match.groups()
+        if not any((weeks, days, hours, minutes, seconds)):
+            return None
+        length = timedelta(
+            weeks=int(weeks or 0),
+            days=int(days or 0),
+            hours=int(hours or 0),
+            minutes=int(minutes or 0),
+            seconds=int(seconds or 0),
+        )
+        if sign == "-":
+            length = -length
+        if length.total_seconds() <= 0:
+            return None
+        return length
+
     # Make one TimeSlot for each event that has a start and an end
     def parseToSlots(self, fileBytes: bytes) -> list[TimeSlot]:
         slots = []
-        start = end = None
+        start = end = duration = None
         for line in self._unfold(fileBytes):
             if line.startswith("BEGIN:VEVENT"):
-                start = end = None
+                start = end = duration = None
             elif line.startswith("DTSTART"):
                 start = self._toDatetime(line.split(":", 1)[1])
             elif line.startswith("DTEND"):
                 end = self._toDatetime(line.split(":", 1)[1])
+            elif line.startswith("DURATION"):
+                duration = self._toDuration(line.split(":", 1)[1])
             elif line.startswith("END:VEVENT"):
-                # An event with no DTEND is skipped
+                # DTEND wins. A DURATION such as PT1H15M supplies the end when DTEND is absent.
+                if start and end is None and duration is not None:
+                    end = start + duration
                 if start and end:
                     slots.append(TimeSlot(start, end, "once"))
         if not slots:
