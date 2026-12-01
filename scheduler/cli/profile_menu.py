@@ -242,20 +242,22 @@ class ProfileMenu(BaseMenu):
 
     def _handle_ics_import_flow(self) -> None:
         token = self.session_state.get_token()
-        file_path = self.io.prompt_string("Path to .ics file (or press Enter to cancel)")
-        if not file_path:
-            self.io.print_output(".ics import cancelled.")
-            return
-        path = Path(file_path)
-        try:
-            file_bytes = path.read_bytes()
-        except OSError as error:
-            self.io.print_output(str(error))
-            return
-        show_result(
-            self.io,
-            self.user_controller.handleUploadIcs(
-                {"token": token, "fileName": path.name, "fileBytes": file_bytes}
-            ),
-            "Calendar imported.",
-        )
+        while self.session_state.is_authenticated():
+            file_path = self.io.prompt_string("Path to .ics file (or press Enter to cancel)")
+            if not file_path:
+                self.io.print_output(".ics import cancelled.")
+                return
+            path = Path(file_path)
+            try:
+                file_bytes = path.read_bytes()
+            except OSError as error:
+                self.io.print_output(str(error))
+                continue
+            if show_result(
+                self.io,
+                self.user_controller.handleUploadIcs(
+                    {"token": token, "fileName": path.name, "fileBytes": file_bytes}
+                ),
+                "Calendar imported.",
+            ):
+                return
