@@ -2,16 +2,27 @@
 
 Services pass in the recipient, subject, and body; the text itself comes
 from the template factories. Settings left as None are read from the
-SCHEDULER_SMTP_* environment variables. With host "console" the email is
-printed instead of sent, and no sender address is needed. Any failure to
-send becomes MailDeliveryError.
+SCHEDULER_SMTP_* and RESEND_API_KEY environment variables.
+
+Delivery modes:
+
+- host ``console``: print the email. No sender or API key needed.
+- host ``resend``: send through Resend's HTTP API. Needs ``RESEND_API_KEY``
+  (or ``SCHEDULER_RESEND_API_KEY``) and a sender address.
+- any other host: send through SMTP as before.
+
+Any failure to send becomes MailDeliveryError.
 """
 
 from __future__ import annotations
 
+import base64
+import json
 import mimetypes
 import os
 import smtplib
+import urllib.error
+import urllib.request
 from email.message import EmailMessage
 from typing import Iterable, Optional
 
@@ -21,13 +32,15 @@ class MailDeliveryError(Exception):
 
 
 class EmailService:
-    """SMTP sender with a console mode for tests and local development.
+    """SMTP / Resend sender with a console mode for tests and local development.
 
     The constructor never raises. Missing settings are reported when an
-    email is sent. With a username, the connection uses STARTTLS and logs in.
+    email is sent. With a username, the SMTP connection uses STARTTLS and logs in.
     """
     CONSOLE = "console"
+    RESEND = "resend"
     DEFAULT_PORT = 587
+    RESEND_API_URL = "https://api.resend.com/emails"
 
     def __init__(
         self,
@@ -36,15 +49,20 @@ class EmailService:
         sender: Optional[str] = None,
         username: Optional[str] = None,
         password: Optional[str] = None,
+        apiKey: Optional[str] = None,
     ):
         self._host = host if host is not None else os.environ.get("SCHEDULER_SMTP_HOST")
         self._port = port if port is not None else self._portFromEnvironment()
         self._senderAddress = sender if sender is not None else os.environ.get("SCHEDULER_SMTP_FROM")
         self._username = username if username is not None else os.environ.get("SCHEDULER_SMTP_USERNAME")
         self._password = password if password is not None else os.environ.get("SCHEDULER_SMTP_PASSWORD")
+        self._apiKey = apiKey if apiKey is not None else self._apiKeyFromEnvironment()
 
     def sendEmail(self, to: str, subject: str, body: str) -> None:
         """Send one plain-text email, or print it in console mode."""
+        if self._host == self.RESEND:
+            self._deliverViaResend(to, subject, body)
+            return
         self._deliver(self._buildMessage(to, subject, body))
 
     def sendBulkEmail(self, toList: Iterable[str], subject: str, body: str) -> None:
@@ -57,6 +75,9 @@ class EmailService:
 
     def sendEmailWithAttachment(self, to: str, subject: str, body: str, filename: str, content: bytes) -> None:
         """Send one email with content attached as filename. Console mode prints the size, not the bytes."""
+        if self._host == self.RESEND:
+            self._deliverViaResend(to, subject, body, filename=filename, content=content)
+            return
         message = self._buildMessage(to, subject, body)
         mimeType, _ = mimetypes.guess_type(filename)
         maintype, subtype = (mimeType or "application/octet-stream").split("/", 1)
@@ -89,6 +110,53 @@ class EmailService:
         except (smtplib.SMTPException, OSError) as error:
             raise MailDeliveryError(f"Email to {message['To']} was not sent: {error}") from error
 
+    def _deliverViaResend(
+        self,
+        to: str,
+        subject: str,
+        body: str,
+        filename: Optional[str] = None,
+        content: Optional[bytes] = None,
+    ) -> None:
+        if not self._apiKey:
+            raise MailDeliveryError("Resend API key is not set (RESEND_API_KEY)")
+        if not self._senderAddress:
+            raise MailDeliveryError("Sender address is not set (SCHEDULER_SMTP_FROM)")
+
+        payload: dict = {
+            "from": self._senderAddress,
+            "to": [to],
+            "subject": subject,
+            "text": body,
+        }
+        if filename is not None and content is not None:
+            payload["attachments"] = [
+                {
+                    "filename": filename,
+                    "content": base64.b64encode(content).decode("ascii"),
+                }
+            ]
+
+        request = urllib.request.Request(
+            self.RESEND_API_URL,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {self._apiKey}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                response.read()
+        except urllib.error.HTTPError as error:
+            detail = error.read().decode("utf-8", errors="replace")
+            raise MailDeliveryError(
+                f"Email to {to} was not sent: Resend HTTP {error.code}: {detail}"
+            ) from error
+        except urllib.error.URLError as error:
+            raise MailDeliveryError(f"Email to {to} was not sent: {error}") from error
+
     @staticmethod
     def _print(message: EmailMessage, attachment: Optional[str]) -> None:
         print(f"To: {message['To']}")
@@ -104,3 +172,7 @@ class EmailService:
             return int(os.environ.get("SCHEDULER_SMTP_PORT") or cls.DEFAULT_PORT)
         except ValueError:
             return cls.DEFAULT_PORT
+
+    @staticmethod
+    def _apiKeyFromEnvironment() -> Optional[str]:
+        return os.environ.get("RESEND_API_KEY") or os.environ.get("SCHEDULER_RESEND_API_KEY")
