@@ -1,4 +1,4 @@
-"""Handles sign-up, profile updates, password changes, and account deletion.
+"""Handles sign-up, profile updates, password changes, account deletion, and availability.
 
 Registration needs no session; the other handlers require one. UserService
 applies every rule, including the password check before deletion. After a
@@ -9,6 +9,7 @@ public user fields and never the password hash.
 from __future__ import annotations
 
 from scheduler.controllers.response import Response, respond
+from scheduler.domain.time_slot import TimeSlot
 from scheduler.domain.user import User
 from scheduler.infrastructure.session_manager import SessionManager
 from scheduler.services.authentication_service import AuthenticationService
@@ -29,6 +30,9 @@ class UserController:
             )
         ))
 
+    def handleGetProfile(self, request: dict) -> Response:
+        return respond(lambda: self._getProfile(request))
+
     def handleUpdateProfile(self, request: dict) -> Response:
         return respond(lambda: self._updateProfile(request))
 
@@ -37,6 +41,56 @@ class UserController:
 
     def handleDeleteAccount(self, request: dict) -> Response:
         return respond(lambda: self._deleteAccount(request))
+
+    def handleGetSchedule(self, request: dict) -> Response:
+        return respond(lambda: self._getSchedule(request))
+
+    def handleUpdateSchedule(self, request: dict) -> Response:
+        return respond(lambda: self._updateSchedule(request))
+
+    def handleUploadIcs(self, request: dict) -> Response:
+        return respond(lambda: self._uploadIcs(request))
+
+    def fetchScheduleSlots(self, token: str) -> list[TimeSlot]:
+        """Return the signed-in user's saved slots. Raises when the token is not active."""
+        session = self._authService.requireSession(token)
+        return self._userService.getAvailabilitySchedule(session.userId).retrieveAvailabilitySchedule()
+
+    def _getProfile(self, request: dict) -> dict:
+        session = self._authService.requireSession(request.get("token"))
+        return self._publicUser(self._userService.getUserById(session.userId))
+
+    def _getSchedule(self, request: dict) -> dict:
+        session = self._authService.requireSession(request.get("token"))
+        slots = self._userService.getAvailabilitySchedule(session.userId).retrieveAvailabilitySchedule()
+        return {
+            "slots": [
+                {"startTime": slot.startTime, "endTime": slot.endTime, "cadence": slot.cadence}
+                for slot in slots
+            ]
+        }
+
+    def _updateSchedule(self, request: dict) -> None:
+        session = self._authService.requireSession(request.get("token"))
+        (rawSlots,) = self._required(request, "slots")
+        if not isinstance(rawSlots, list):
+            raise ValueError("slots must be a list")
+        slots = []
+        for slot in rawSlots:
+            if not isinstance(slot, dict):
+                raise ValueError("each slot must be an object")
+            for key in ("startTime", "endTime", "cadence"):
+                if slot.get(key) is None:
+                    raise ValueError(f"{key} is required")
+            slots.append(TimeSlot(slot["startTime"], slot["endTime"], slot["cadence"]))
+        self._userService.saveManualSchedule(session.userId, slots)
+
+    def _uploadIcs(self, request: dict) -> None:
+        session = self._authService.requireSession(request.get("token"))
+        fileName, fileBytes = self._required(request, "fileName", "fileBytes")
+        if not isinstance(fileBytes, bytes):
+            raise ValueError("fileBytes must be bytes")
+        self._userService.importIcsCalendar(session.userId, fileName, fileBytes)
 
     def _changePassword(self, request: dict) -> None:
         session = self._authService.requireSession(request.get("token"))

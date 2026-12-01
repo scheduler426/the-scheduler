@@ -37,7 +37,7 @@ def setup():
 def test_member_sends_reminder(capsys):
     app, groupId, token1, id1, id2, _ = setup()
     capsys.readouterr()  # drop the welcome emails
-    r = app.notificationController.handleSendManualReminder(
+    r = app.groupController.handleSendManualReminder(
         {"token": token1, "groupId": groupId, "targetUserIds": [id1, id2], "message": "Vote today"}
     )
     assert r.status == "ok"
@@ -49,7 +49,7 @@ def test_member_sends_reminder(capsys):
 def test_non_member_is_forbidden_and_sends_nothing(capsys):
     app, groupId, token1, id1, id2, outsiderToken = setup()
     capsys.readouterr()
-    r = app.notificationController.handleSendManualReminder(
+    r = app.groupController.handleSendManualReminder(
         {"token": outsiderToken, "groupId": groupId, "targetUserIds": [id1], "message": "Hi"}
     )
     assert r.status == "forbidden"
@@ -58,7 +58,7 @@ def test_non_member_is_forbidden_and_sends_nothing(capsys):
 
 def test_blank_message_is_invalid():
     app, groupId, token1, id1, id2, _ = setup()
-    r = app.notificationController.handleSendManualReminder(
+    r = app.groupController.handleSendManualReminder(
         {"token": token1, "groupId": groupId, "targetUserIds": [id2], "message": " "}
     )
     assert r.status == "invalid"
@@ -66,7 +66,7 @@ def test_blank_message_is_invalid():
 
 def test_unknown_group_is_not_found():
     app, groupId, token1, id1, id2, _ = setup()
-    r = app.notificationController.handleSendManualReminder(
+    r = app.groupController.handleSendManualReminder(
         {"token": token1, "groupId": 9999, "targetUserIds": [id2], "message": "Hi"}
     )
     assert r.status == "notFound"
@@ -78,11 +78,11 @@ def test_remind_the_unvoted_members(capsys):
     MeetingPollRepository(app.database).save(
         MeetingPoll(None, groupId, datetime.now() + timedelta(days=2), True, suggestions)
     )
-    status = app.voteController.handleGetPollStatus({"token": token1, "groupId": groupId})
+    status = app.schedulingController.handleGetPollStatus({"token": token1, "groupId": groupId})
     unvotedIds = [u["userId"] for u in status.data["unvotedMembers"]]
     assert unvotedIds  # nobody has voted yet
     capsys.readouterr()
-    r = app.notificationController.handleSendManualReminder(
+    r = app.groupController.handleSendManualReminder(
         {"token": token1, "groupId": groupId, "targetUserIds": unvotedIds, "message": "Please vote"}
     )
     assert r.status == "ok"
@@ -91,7 +91,7 @@ def test_remind_the_unvoted_members(capsys):
 
 def test_no_token_is_unauthenticated():
     app, groupId, token1, id1, id2, _ = setup()
-    r = app.notificationController.handleSendManualReminder(
+    r = app.groupController.handleSendManualReminder(
         {"groupId": groupId, "targetUserIds": [id1], "message": "Hi"}
     )
     assert r.status == "unauthenticated"

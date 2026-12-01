@@ -57,7 +57,7 @@ def setup():
     fakeEmail = FakeEmailService()
     retrieval = MeetingRetrievalService(meetingRepo, fakeEmail, IcsExporter())
     authService = AuthenticationService(UserRepository(app.database), app.sessionManager, PasswordHasher())
-    controller = MeetingController(retrieval, None, IcsExporter(), authService)
+    controller = MeetingController(retrieval, authService)
     return controller, fakeEmail, token1, token2
 
 

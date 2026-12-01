@@ -1,6 +1,6 @@
 """Reads and writes vote rows. Poll rules are applied before it is called.
 
-VotingService checks membership and calls Vote.submitVote, then save.
+MeetingSuggestionService checks membership and calls Vote.submitVote, then save.
 clearByPollId deletes every vote for a poll. MeetingPollRepository
 also deletes a poll's votes when the poll itself is deleted. This class
 does not tally votes or decide who has voted.

@@ -14,14 +14,15 @@ from scheduler.repositories.meeting_poll_repository import MeetingPollRepository
 from scheduler.services.group_file_service import GroupFileService
 from scheduler.services.group_service import GroupService
 from scheduler.controllers.scheduling_controller import SchedulingController
+from scheduler.domain.meeting_generator import MeetingGenerator
 from scheduler.infrastructure.email_service import MailDeliveryError
 from scheduler.infrastructure.group_email_template_factory import GroupEmailTemplateFactory
 from scheduler.infrastructure.password_hasher import PasswordHasher
+from scheduler.repositories.availability_schedule_repository import AvailabilityScheduleRepository
 from scheduler.repositories.scheduled_meeting_repository import ScheduledMeetingRepository
 from scheduler.repositories.user_repository import UserRepository
 from scheduler.services.authentication_service import AuthenticationService
-from scheduler.services.group_notification_service import GroupNotificationService
-from scheduler.services.meeting_finalization_service import MeetingFinalizationService
+from scheduler.services.meeting_suggestion_service import MeetingSuggestionService
 
 def makeApp():
     return buildApplication(DuckDBConnection(":memory:"), secretKey="test-secret", mailHost="console")
@@ -56,7 +57,7 @@ def setup():
 
 
 def vote(app, token, pollId, first, second):
-    return app.voteController.handleCastVote(
+    return app.schedulingController.handleCastVote(
         {
             "token": token,
             "pollId": pollId,
@@ -135,10 +136,23 @@ def test_mail_failure_keeps_meeting_and_closes_poll():
     groupRepo = GroupRepository(app.database)
     meetingRepo = ScheduledMeetingRepository(app.database)
     pollRepo = MeetingPollRepository(app.database)
-    notifier = GroupNotificationService(BrokenEmailService(), groupRepo, GroupEmailTemplateFactory(), None, None, None)
-    finalization = MeetingFinalizationService(meetingRepo, pollRepo, notifier, groupRepo)
+    groupService = GroupService(
+        groupRepo,
+        GroupFileService(GroupFileRepository(app.database), groupRepo, "."),
+        emailService=BrokenEmailService(),
+        reminderTemplateFactory=GroupEmailTemplateFactory(),
+        meetingRepo=meetingRepo,
+    )
+    suggestion = MeetingSuggestionService(
+        MeetingGenerator(),
+        pollRepo,
+        AvailabilityScheduleRepository(app.database),
+        groupRepo,
+        meetingRepo=meetingRepo,
+        groupService=groupService,
+    )
     authService = AuthenticationService(UserRepository(app.database), app.sessionManager, PasswordHasher())
-    controller = SchedulingController(app.schedulingController._suggestionService, finalization, authService)
+    controller = SchedulingController(suggestion, authService)
 
     r = controller.handleFinalizeMeeting({"token": token1, "groupId": groupId})
 

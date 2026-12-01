@@ -27,7 +27,7 @@ def makeUser(app, number, slots=None):
     token = app.authController.handleLogin({"email": email, "password": "secret12"}).data["token"]
     userId = app.sessionManager.getSession(token).userId
     if slots is not None:
-        app.availabilityController.handleUpdateSchedule({"token": token, "slots": slots})
+        app.userController.handleUpdateSchedule({"token": token, "slots": slots})
     return token, userId
 
 

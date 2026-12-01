@@ -1,6 +1,6 @@
 """Reads and writes availability slots for users.
 
-AvailabilityService loads and saves one user's schedule.
+UserService loads and saves one user's schedule.
 MeetingSuggestionService loads every member's schedule through
 findAllByGroupId. save deletes the user's current slots and inserts the
 ones on the schedule. Overlaps are not judged here, and calendar files
