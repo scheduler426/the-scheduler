@@ -3,16 +3,14 @@
 from datetime import datetime
 
 from scheduler.application import buildApplication
-from scheduler.controllers.meeting_controller import MeetingController
+from scheduler.controllers.group_controller import GroupController
 from scheduler.domain.scheduled_meeting import ScheduledMeeting
 from scheduler.domain.time_slot import TimeSlot
 from scheduler.infrastructure.duckdb_connection import DuckDBConnection
-from scheduler.infrastructure.ics_exporter import IcsExporter
 from scheduler.infrastructure.scheduling_email_template_factory import SchedulingEmailTemplateFactory
 from scheduler.repositories.group_file_repository import GroupFileRepository
 from scheduler.repositories.group_repository import GroupRepository
 from scheduler.repositories.scheduled_meeting_repository import ScheduledMeetingRepository
-from scheduler.services.conflict_reporting_service import ConflictReportingService
 from scheduler.services.group_file_service import GroupFileService
 from scheduler.services.group_service import GroupService
 from scheduler.services.meeting_retrieval_service import MeetingRetrievalService
@@ -54,8 +52,14 @@ def setup():
     # Build a controller that uses a fake email service so we can see what was sent
     fakeEmail = FakeEmailService()
     retrieval = MeetingRetrievalService(meetingRepo, None, None)
-    conflictService = ConflictReportingService(fakeEmail, SchedulingEmailTemplateFactory(), retrieval, groupRepo)
-    controller = MeetingController(retrieval, conflictService, IcsExporter(), app.availabilityController and app.authController._authService)
+    groupService = GroupService(
+        groupRepo,
+        GroupFileService(GroupFileRepository(app.database), groupRepo, "."),
+        emailService=fakeEmail,
+        conflictTemplateFactory=SchedulingEmailTemplateFactory(),
+        retrievalService=retrieval,
+    )
+    controller = GroupController(groupService, app.authController._authService)
     return controller, fakeEmail, adaToken, scheduledId, cancelledId
 
 
@@ -103,7 +107,7 @@ def test_report_conflict_through_the_real_app(capsys):
         ScheduledMeeting(None, group.groupId, "IT 426 weekly", [slot])
     )
     capsys.readouterr()
-    r = app.meetingController.handleReportConflict(
+    r = app.groupController.handleReportConflict(
         {"token": adaToken, "meetingId": meetingId, "reason": "Exam that day"}
     )
     assert r.status == "ok"

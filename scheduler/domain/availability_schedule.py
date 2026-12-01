@@ -1,6 +1,6 @@
 """The times one user has marked as free.
 
-AvailabilitySchedule holds TimeSlot values. AvailabilityService and
+AvailabilitySchedule holds TimeSlot values. UserService and
 AvailabilityScheduleRepository move that list to and from storage.
 Overlap checks stay on TimeSlot. This class does not parse a calendar file.
 """

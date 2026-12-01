@@ -1,7 +1,7 @@
 """Name, status, and chosen TimeSlot values for one group meeting.
 
     Status starts as scheduled. Cancelling sets it to cancelled and refuses
-    a second cancel. This object does not email anyone; MeetingFinalizationService
+    a second cancel. This object does not email anyone; MeetingSuggestionService
     tells the other members. Nobody's availability changes.
 """
 

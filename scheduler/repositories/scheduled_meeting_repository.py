@@ -1,7 +1,7 @@
 """Reads and writes meetings and the slots attached to them.
 
 findAllByUserId returns meetings in groups the user belongs to.
-MeetingFinalizationService saves a new meeting after a poll is confirmed.
+MeetingSuggestionService saves a new meeting after a poll is confirmed.
 save replaces that meeting's slots. This class does not close a poll,
 notify members, or export a calendar file.
 """

@@ -1,7 +1,7 @@
 """One member's yes, maybe, or no on a single poll suggestion.
 
 yes weighs 1, maybe weighs 0.5, and no weighs 0. MeetingPoll uses those
-weights when it tallies. VotingService calls submitVote or changeVote,
+weights when it tallies. MeetingSuggestionService calls submitVote or changeVote,
 then VoteRepository saves the row. Vote does not write to the database
 and does not update the poll tally.
 """

@@ -8,7 +8,6 @@ from scheduler.infrastructure.group_email_template_factory import GroupEmailTemp
 from scheduler.repositories.group_file_repository import GroupFileRepository
 from scheduler.repositories.group_repository import GroupRepository
 from scheduler.repositories.user_repository import UserRepository
-from scheduler.services.group_notification_service import GroupNotificationService
 from scheduler.services.group_file_service import GroupFileService
 from scheduler.services.group_service import GroupService
 
@@ -41,11 +40,14 @@ def setup():
     app.database.sql("UPDATE users SET allowEmailReminders = FALSE WHERE userId = ?", [boId])
 
     groupRepo = GroupRepository(app.database)
-    group = GroupService(groupRepo, GroupFileService(GroupFileRepository(app.database), groupRepo, ".")).createGroup(adaId, "IT 426", "")
+    fileService = GroupFileService(GroupFileRepository(app.database), groupRepo, ".")
+    group = GroupService(groupRepo, fileService).createGroup(adaId, "IT 426", "")
     groupRepo.addMember(group.groupId, boId)
 
     fakeEmail = FakeEmailService()
-    service = GroupNotificationService(fakeEmail, groupRepo, GroupEmailTemplateFactory(), None, None, None)
+    service = GroupService(
+        groupRepo, fileService, emailService=fakeEmail, reminderTemplateFactory=GroupEmailTemplateFactory()
+    )
     return service, fakeEmail, group, adaId, boId
 
 

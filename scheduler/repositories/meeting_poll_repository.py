@@ -1,7 +1,6 @@
 """Storage for meeting polls and their suggestions.
 
-VotingService, MeetingSuggestionService, and MeetingFinalizationService use
-this repository. findById loads suggestions and votes into a MeetingPoll,
+MeetingSuggestionService uses this repository. findById loads suggestions and votes into a MeetingPoll,
 which tallies them in its constructor. save writes the poll row and
 replaces its suggestions. Vote rows are saved by VoteRepository. delete
 removes votes, suggestions, and the poll. This class does not score a

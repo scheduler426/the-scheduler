@@ -25,7 +25,7 @@ def twoUsers(tmp_path, monkeypatch):
 
 def test_memberSeesMemberList(twoUsers):
     app, adaToken, _, groupId = twoUsers
-    response = app.groupController.handleGetGroupMembers({"token": adaToken, "groupId": groupId})
+    response = app.membershipController.handleGetGroupMembers({"token": adaToken, "groupId": groupId})
     assert response.status == "ok"
     assert [m["email"] for m in response.data] == ["ada@ilstu.edu"]
     assert set(response.data[0]) == {"userId", "email", "firstName", "lastName"}
@@ -33,18 +33,18 @@ def test_memberSeesMemberList(twoUsers):
 
 def test_nonMemberCannotSeeMemberList(twoUsers):
     app, _, boToken, groupId = twoUsers
-    response = app.groupController.handleGetGroupMembers({"token": boToken, "groupId": groupId})
+    response = app.membershipController.handleGetGroupMembers({"token": boToken, "groupId": groupId})
     assert response.status == "forbidden"
 
 
 def test_memberListNeedsGroupId(twoUsers):
     app, adaToken, _, _ = twoUsers
-    assert app.groupController.handleGetGroupMembers({"token": adaToken}).status == "invalid"
+    assert app.membershipController.handleGetGroupMembers({"token": adaToken}).status == "invalid"
 
 
 def test_unknownGroupMemberListIsNotFound(twoUsers):
     app, adaToken, _, _ = twoUsers
-    assert app.groupController.handleGetGroupMembers({"token": adaToken, "groupId": 999}).status == "notFound"
+    assert app.membershipController.handleGetGroupMembers({"token": adaToken, "groupId": 999}).status == "notFound"
 
 
 def test_memberSeesFileList(twoUsers):

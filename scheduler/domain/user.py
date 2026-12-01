@@ -2,8 +2,8 @@
 
 User keeps the name, email, password hash, and reminder flag. UserRepository
 loads and saves the account, and UserService registers and updates it.
-Hashing, sessions, and availability happen elsewhere; a user's schedule is
-read through AvailabilityService. allowEmailReminders is only stored here.
+Hashing and sessions happen elsewhere. Availability is stored through
+UserService. allowEmailReminders is only stored here.
 """
 
 from __future__ import annotations

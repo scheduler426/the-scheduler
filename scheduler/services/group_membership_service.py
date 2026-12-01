@@ -12,6 +12,7 @@ import secrets
 from datetime import datetime, timedelta
 
 from scheduler.domain.invitation import Invitation
+from scheduler.domain.user import User
 from scheduler.infrastructure.email_service import EmailService, MailDeliveryError
 from scheduler.infrastructure.group_email_template_factory import GroupEmailTemplateFactory
 from scheduler.repositories.group_invitation_repository import GroupInvitationRepository
@@ -119,6 +120,14 @@ class GroupMembershipService:
         if not self._isMember(groupId, targetUserId):
             raise LookupError("User is not a member of this group")
         self._groupRepo.removeMember(groupId, targetUserId)
+
+    def getMembers(self, groupId: int, userId: int) -> list[User]:
+        """Return the group's members. Only a member may see them."""
+        if self._groupRepo.findById(groupId) is None:
+            raise LookupError("Group not found")
+        if not self._isMember(groupId, userId):
+            raise PermissionError("Only group members can see the member list")
+        return self._groupRepo.findMembers(groupId)
 
     def leaveGroup(self, userId: int, groupId: int) -> None:
         """Remove the caller from the group, or raise if they are not a member."""
