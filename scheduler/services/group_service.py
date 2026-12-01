@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Optional
 
 from scheduler.domain.group import Group
+from scheduler.domain.user import User
 from scheduler.services.group_file_service import GroupFileService
 from scheduler.repositories.group_repository import GroupRepository
 
@@ -55,6 +56,13 @@ class GroupService:
 
     def getGroups(self, userId: int) -> list[Group]:
         return self._groupRepo.findAllByUserId(userId)
+
+    def getMembers(self, groupId: int, userId: int) -> list[User]:
+        """Return the group's members. Only a member may see them."""
+        self._requireGroup(groupId)
+        if not self._groupRepo.isMember(groupId, userId):
+            raise PermissionError("Only group members can see the member list")
+        return self._groupRepo.findMembers(groupId)
 
     def _requireGroup(self, groupId: int) -> Group:
         group = self._groupRepo.findById(groupId)

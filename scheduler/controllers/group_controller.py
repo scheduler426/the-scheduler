@@ -21,6 +21,9 @@ class GroupController:
     def handleGetMyGroups(self, request: dict) -> Response:
         return respond(lambda: self._getMyGroups(request))
 
+    def handleGetGroupMembers(self, request: dict) -> Response:
+        return respond(lambda: self._getGroupMembers(request))
+
     def handleEditGroup(self, request: dict) -> Response:
         return respond(lambda: self._editGroup(request))
 
@@ -40,6 +43,14 @@ class GroupController:
     def _getMyGroups(self, request: dict) -> list[dict]:
         session = self._authService.requireSession(request.get("token"))
         return [self._groupData(group) for group in self._groupService.getGroups(session.userId)]
+
+    def _getGroupMembers(self, request: dict) -> list[dict]:
+        session = self._authService.requireSession(request.get("token"))
+        (groupId,) = self._required(request, "groupId")
+        return [
+            {"userId": m.userId, "email": m.email, "firstName": m.firstName, "lastName": m.lastName}
+            for m in self._groupService.getMembers(groupId, session.userId)
+        ]
 
     def _editGroup(self, request: dict) -> None:
         session = self._authService.requireSession(request.get("token"))

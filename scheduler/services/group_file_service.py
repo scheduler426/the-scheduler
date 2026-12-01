@@ -7,6 +7,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
+from scheduler.domain.group_file import GroupFile
 from scheduler.repositories.group_file_repository import GroupFileRepository
 from scheduler.repositories.group_repository import GroupRepository
 
@@ -56,6 +57,14 @@ class GroupFileService:
             except FileNotFoundError:
                 pass
             raise
+
+    def listGroupFiles(self, groupId: int, userId: int) -> list[GroupFile]:
+        """Return the metadata of every file in the group. Only a member may see it."""
+        if self._groupRepo.findById(groupId) is None:
+            raise LookupError("Group not found")
+        if not self._groupRepo.isMember(groupId, userId):
+            raise PermissionError("Only group members can see this group's files")
+        return self._fileRepo.findByGroupId(groupId)
 
     def getFileStream(self, fileId: int, userId: int) -> tuple[str, str]:
         """Return a member-accessible file's name and resolved absolute path."""

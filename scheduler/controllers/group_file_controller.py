@@ -17,6 +17,9 @@ class GroupFileController:
     def handleUploadFile(self, request: dict) -> Response:
         return respond(lambda: self._uploadFile(request))
 
+    def handleListFiles(self, request: dict) -> Response:
+        return respond(lambda: self._listFiles(request))
+
     def handleDownloadFile(self, request: dict) -> Response:
         return respond(lambda: self._downloadFile(request))
 
@@ -33,6 +36,14 @@ class GroupFileController:
         fileBytes = self._required(request, "fileBytes")
         fileId = self._fileService.attachFileToGroup(groupId, fileName, fileBytes, session.userId)
         return {"fileId": fileId, "fileName": fileName}
+
+    def _listFiles(self, request: dict) -> list[dict]:
+        session = self._authService.requireSession(request.get("token"))
+        groupId = self._required(request, "groupId")
+        return [
+            {"fileId": f.fileId, "fileName": f.fileName, "uploadedAt": f.uploadedAt}
+            for f in self._fileService.listGroupFiles(groupId, session.userId)
+        ]
 
     def _downloadFile(self, request: dict) -> dict:
         session = self._authService.requireSession(request.get("token"))
