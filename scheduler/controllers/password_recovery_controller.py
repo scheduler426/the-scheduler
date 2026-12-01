@@ -18,6 +18,10 @@ class PasswordRecoveryController:
     def __init__(self, recoveryService: PasswordRecoveryService):
         self._recoveryService = recoveryService
 
+    def checkResetToken(self, token: str) -> None:
+        """Raise when token cannot reset a password. The password is left as it is."""
+        self._recoveryService.assertResetToken(token)
+
     def handleForgotPassword(self, request: dict) -> Response:
         if "email" not in request:
             return Response(Response.INVALID, message="Email is required")

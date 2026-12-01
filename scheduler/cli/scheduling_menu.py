@@ -11,6 +11,13 @@ from scheduler.controllers.meeting_controller import MeetingController
 from scheduler.controllers.membership_controller import MembershipController
 from scheduler.controllers.response import Response
 from scheduler.controllers.scheduling_controller import SchedulingController
+from scheduler.domain.field_rules import (
+    requireCadence,
+    requireConflictReason,
+    requireDeliverableEmail,
+    requirePositiveCount,
+    requireWindowEnd,
+)
 
 
 class SchedulingMenu(BaseMenu):
@@ -90,15 +97,22 @@ class SchedulingMenu(BaseMenu):
         if start is None:
             self.io.print_output("Suggestion generation cancelled.")
             return
-        end = self.io.prompt_optional_date_time("Window End")
+        end = self.io.prompt_optional_date_time(
+            "Window End",
+            validate=lambda value: requireWindowEnd(start, value),
+        )
         if end is None:
             self.io.print_output("Suggestion generation cancelled.")
             return
-        duration = self.io.prompt_optional_int("Duration (minutes)")
+        duration = self.io.prompt_optional_int("Duration (minutes)", validate=requirePositiveCount)
         if duration is None:
             self.io.print_output("Suggestion generation cancelled.")
             return
-        cadence = self.io.prompt_string("Cadence (once, daily, or weekly, or press Enter to cancel)")
+        cadence = self.io.prompt_until_valid(
+            "Cadence (once, daily, or weekly, or press Enter to cancel)",
+            requireCadence,
+            allow_empty=True,
+        )
         if not cadence:
             self.io.print_output("Suggestion generation cancelled.")
             return
@@ -111,7 +125,7 @@ class SchedulingMenu(BaseMenu):
                     "windowStart": start,
                     "windowEnd": end,
                     "durationMinutes": duration,
-                    "cadence": cadence.strip().lower(),
+                    "cadence": cadence,
                 }
             ),
             "Suggestions generated.",
@@ -253,9 +267,24 @@ class SchedulingMenu(BaseMenu):
         elif choice == 6:
             self._handle_cancel_meeting_flow(token)
 
+    def _prompt_meeting_id(self, meetings, label: str) -> int | None:
+        valid_ids = {meeting.meetingId for meeting in meetings}
+        while True:
+            meeting_id = self.io.prompt_optional_int(label)
+            if meeting_id is None or meeting_id in valid_ids:
+                return meeting_id
+            self.io.print_output(f"Meeting ID {meeting_id} does not exist.")
+
     def _export_meeting(self, token: str) -> None:
-        show_result(self.io, self.meeting_controller.handleGetMyMeetings({"token": token}))
-        meeting_id = self.io.prompt_optional_int("Meeting ID")
+        ok, meetings = self._call(lambda: self.meeting_controller.fetchUserMeetings(token))
+        if not ok:
+            return
+        if not meetings:
+            self.io.print_output("No scheduled meetings found to export.")
+            return
+        if not show_result(self.io, self.meeting_controller.handleGetMyMeetings({"token": token})):
+            return
+        meeting_id = self._prompt_meeting_id(meetings, "Meeting ID")
         if meeting_id is None:
             self.io.print_output("Export cancelled.")
             return
@@ -293,13 +322,17 @@ class SchedulingMenu(BaseMenu):
             self.io.print_output("Share cancelled.")
             return
         if share_scope == 2:
-            meeting_id = self.io.prompt_optional_int("Meeting ID")
+            meeting_id = self._prompt_meeting_id(meetings, "Meeting ID")
             if meeting_id is None:
                 self.io.print_output("Share cancelled.")
                 return
         else:
             meeting_id = None
-        recipient = self.io.prompt_string("Recipient Email (or press Enter to cancel)")
+        recipient = self.io.prompt_until_valid(
+            "Recipient Email (or press Enter to cancel)",
+            requireDeliverableEmail,
+            allow_empty=True,
+        )
         if not recipient:
             self.io.print_output("Share cancelled.")
             return
@@ -319,8 +352,15 @@ class SchedulingMenu(BaseMenu):
             )
 
     def _set_reminder(self, token: str) -> None:
-        show_result(self.io, self.meeting_controller.handleGetMyMeetings({"token": token}))
-        meeting_id = self.io.prompt_optional_int("Meeting ID")
+        ok, meetings = self._call(lambda: self.meeting_controller.fetchUserMeetings(token))
+        if not ok:
+            return
+        if not meetings:
+            self.io.print_output("No scheduled meetings found to set a reminder for.")
+            return
+        if not show_result(self.io, self.meeting_controller.handleGetMyMeetings({"token": token})):
+            return
+        meeting_id = self._prompt_meeting_id(meetings, "Meeting ID")
         if meeting_id is None:
             self.io.print_output("Reminder setup cancelled.")
             return
@@ -349,15 +389,19 @@ class SchedulingMenu(BaseMenu):
             return
 
         show_result(self.io, self.meeting_controller.handleGetMyMeetings({"token": token}))
-        meeting_id = self.io.prompt_optional_int("Meeting ID with conflict")
+        meeting_id = self._prompt_meeting_id(meetings, "Meeting ID with conflict")
         if meeting_id is None:
             self.io.print_output("Conflict report cancelled.")
             return
-        if not any(meeting.meetingId == meeting_id for meeting in meetings):
-            self.io.print_output(f"Meeting ID {meeting_id} does not exist.")
-            return
 
-        reason = self.io.prompt_string("Conflict Reason / Message")
+        reason = self.io.prompt_until_valid(
+            "Conflict Reason / Message (or press Enter to cancel)",
+            requireConflictReason,
+            allow_empty=True,
+        )
+        if reason is None:
+            self.io.print_output("Conflict report cancelled.")
+            return
         show_result(
             self.io,
             self.group_controller.handleReportConflict(
@@ -379,14 +423,11 @@ class SchedulingMenu(BaseMenu):
             return
 
         show_result(self.io, self.meeting_controller.handleGetMyMeetings({"token": token}))
-        meeting_id = self.io.prompt_optional_int("Meeting ID to cancel")
+        meeting_id = self._prompt_meeting_id(meetings, "Meeting ID to cancel")
         if meeting_id is None:
             self.io.print_output("Meeting cancellation aborted.")
             return
-        target_meeting = next((meeting for meeting in meetings if meeting.meetingId == meeting_id), None)
-        if target_meeting is None:
-            self.io.print_output(f"Meeting ID {meeting_id} does not exist.")
-            return
+        target_meeting = next(meeting for meeting in meetings if meeting.meetingId == meeting_id)
 
         when = target_meeting.meetingName
         if target_meeting.scheduledSlots:

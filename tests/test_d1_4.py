@@ -83,6 +83,13 @@ def test_loginTokenIsRejected(setup):
         service.completePasswordReset(loginToken, "newpass1")
 
 
+def test_assertResetTokenRejectsBeforeThePasswordIsChecked(setup):
+    service, _, tokenProvider, _, userId = setup
+    with pytest.raises(ValueError, match="Invalid or expired token"):
+        service.assertResetToken("garbage")
+    service.assertResetToken(tokenProvider.generateToken(f"reset:{userId}"))
+
+
 def test_garbageTokenIsRejected(setup):
     with pytest.raises(ValueError, match="Invalid or expired token"):
         setup[0].completePasswordReset("garbage", "newpass1")
