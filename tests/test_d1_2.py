@@ -167,6 +167,7 @@ def test_resendPostsPlainText(monkeypatch):
         captured["url"] = request.full_url
         captured["method"] = request.get_method()
         captured["authorization"] = request.get_header("Authorization")
+        captured["userAgent"] = request.get_header("User-agent")
         captured["payload"] = json.loads(request.data.decode("utf-8"))
         return FakeResponse()
 
@@ -177,6 +178,7 @@ def test_resendPostsPlainText(monkeypatch):
     assert captured["url"] == "https://api.resend.com/emails"
     assert captured["method"] == "POST"
     assert captured["authorization"] == "Bearer re_test"
+    assert captured["userAgent"] == "SchedulerMailer/1.0"
     assert captured["payload"] == {
         "from": "Scheduler <noreply@ilstu.edu>",
         "to": ["a@ilstu.edu"],

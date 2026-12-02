@@ -22,10 +22,11 @@ class AuthEmailTemplateFactory:
 
     def buildResetEmail(self, token: str) -> str:
         return (
-            f"Use this token to reset your scheduler password: {token}\n"
+            "You asked to reset your scheduler password.\n"
             "\n"
-            "The token expires in one hour. If you did not ask to reset your password, "
-            "you can ignore this email.\n"
+            f"Your reset code is {token}\n"
+            "\n"
+            "The code expires in one hour. If you did not ask for this, you can ignore this email.\n"
         )
 
     def buildEmailAuthenticationEmail(self, token: str) -> str:

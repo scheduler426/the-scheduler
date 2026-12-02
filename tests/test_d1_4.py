@@ -33,7 +33,7 @@ def setup():
 
 
 def printedToken(output: str) -> str:
-    return re.search(r"reset your scheduler password: (\S+)", output).group(1)
+    return re.search(r"Your reset code is (\S+)", output).group(1)
 
 
 def test_buildApplicationCreatesRecoveryService():

@@ -41,6 +41,8 @@ class EmailService:
     RESEND = "resend"
     DEFAULT_PORT = 587
     RESEND_API_URL = "https://api.resend.com/emails"
+    # Cloudflare rejects Python's default urllib user agent (error 1010).
+    RESEND_USER_AGENT = "SchedulerMailer/1.0"
 
     def __init__(
         self,
@@ -58,12 +60,24 @@ class EmailService:
         self._password = password if password is not None else os.environ.get("SCHEDULER_SMTP_PASSWORD")
         self._apiKey = apiKey if apiKey is not None else self._apiKeyFromEnvironment()
 
-    def sendEmail(self, to: str, subject: str, body: str) -> None:
-        """Send one plain-text email, or print it in console mode."""
+    def sendEmail(
+        self,
+        to: str,
+        subject: str,
+        body: str,
+        replyTo: Optional[str] = None,
+        html: Optional[str] = None,
+        senderName: Optional[str] = None,
+    ) -> None:
+        """Send one email, or print it in console mode.
+
+        replyTo, html, and senderName are optional. The address in From stays
+        the configured sender; senderName only changes the display name.
+        """
         if self._host == self.RESEND:
-            self._deliverViaResend(to, subject, body)
+            self._deliverViaResend(to, subject, body, replyTo=replyTo, html=html, senderName=senderName)
             return
-        self._deliver(self._buildMessage(to, subject, body))
+        self._deliver(self._buildMessage(to, subject, body, replyTo=replyTo, html=html, senderName=senderName))
 
     def sendBulkEmail(self, toList: Iterable[str], subject: str, body: str) -> None:
         """Send the same email to each address. Emails sent before a failure stay sent."""
@@ -84,13 +98,26 @@ class EmailService:
         message.add_attachment(content, maintype=maintype, subtype=subtype, filename=filename)
         self._deliver(message, attachment=f"{filename} ({len(content)} bytes)")
 
-    def _buildMessage(self, to: str, subject: str, body: str) -> EmailMessage:
+    def _buildMessage(
+        self,
+        to: str,
+        subject: str,
+        body: str,
+        replyTo: Optional[str] = None,
+        html: Optional[str] = None,
+        senderName: Optional[str] = None,
+    ) -> EmailMessage:
         message = EmailMessage()
         message["To"] = to
         message["Subject"] = subject
-        if self._senderAddress:
-            message["From"] = self._senderAddress
+        fromHeader = self._fromHeader(senderName)
+        if fromHeader:
+            message["From"] = fromHeader
+        if replyTo:
+            message["Reply-To"] = replyTo
         message.set_content(body)
+        if html:
+            message.add_alternative(html, subtype="html")
         return message
 
     def _deliver(self, message: EmailMessage, attachment: Optional[str] = None) -> None:
@@ -117,6 +144,9 @@ class EmailService:
         body: str,
         filename: Optional[str] = None,
         content: Optional[bytes] = None,
+        replyTo: Optional[str] = None,
+        html: Optional[str] = None,
+        senderName: Optional[str] = None,
     ) -> None:
         if not self._apiKey:
             raise MailDeliveryError("Resend API key is not set (RESEND_API_KEY)")
@@ -124,11 +154,15 @@ class EmailService:
             raise MailDeliveryError("Sender address is not set (SCHEDULER_SMTP_FROM)")
 
         payload: dict = {
-            "from": self._senderAddress,
+            "from": self._fromHeader(senderName) or self._senderAddress,
             "to": [to],
             "subject": subject,
             "text": body,
         }
+        if replyTo:
+            payload["reply_to"] = replyTo
+        if html:
+            payload["html"] = html
         if filename is not None and content is not None:
             payload["attachments"] = [
                 {
@@ -143,6 +177,7 @@ class EmailService:
             headers={
                 "Authorization": f"Bearer {self._apiKey}",
                 "Content-Type": "application/json",
+                "User-Agent": self.RESEND_USER_AGENT,
             },
             method="POST",
         )
@@ -157,14 +192,34 @@ class EmailService:
         except urllib.error.URLError as error:
             raise MailDeliveryError(f"Email to {to} was not sent: {error}") from error
 
+    def _fromHeader(self, senderName: Optional[str]) -> Optional[str]:
+        """Keep the authenticated address and, when asked, replace only the display name."""
+        if not senderName:
+            return self._senderAddress
+        address = self._bareAddress()
+        cleaned = senderName.replace('"', "").replace("\r", "").replace("\n", "")
+        if not address:
+            return cleaned
+        return f'"{cleaned}" <{address}>'
+
+    def _bareAddress(self) -> Optional[str]:
+        raw = (self._senderAddress or "").strip()
+        if not raw:
+            return None
+        if "<" in raw and raw.endswith(">"):
+            return raw[raw.rfind("<") + 1:-1].strip()
+        return raw
+
     @staticmethod
     def _print(message: EmailMessage, attachment: Optional[str]) -> None:
         print(f"To: {message['To']}")
         print(f"Subject: {message['Subject']}")
+        if message["Reply-To"]:
+            print(f"Reply-To: {message['Reply-To']}")
         if attachment:
             print(f"Attachment: {attachment}")
         print()
-        print(message.get_body().get_content())
+        print(message.get_body(preferencelist=("plain",)).get_content())
 
     @classmethod
     def _portFromEnvironment(cls) -> int:
