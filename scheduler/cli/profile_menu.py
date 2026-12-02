@@ -83,7 +83,7 @@ class ProfileMenu(BaseMenu):
             lambda raw: requirePersonName(raw, "Last name"),
             allow_empty=True,
         )
-        desc_input = self.io.prompt_string("Bio / Description (not stored)")
+        desc_input = self.io.prompt_string(f"Bio / Description [{current_data['description']}]")
 
         new_password = ""
         while True:
@@ -104,8 +104,7 @@ class ProfileMenu(BaseMenu):
         updated_email = email_input or current_data["email"]
         updated_first = first_name_input or current_data["firstName"]
         updated_last = last_name_input or current_data["lastName"]
-        if desc_input:
-            self.io.print_output("A profile description is not stored.")
+        updated_description = desc_input or current_data["description"]
 
         if not show_result(
             self.io,
@@ -115,6 +114,7 @@ class ProfileMenu(BaseMenu):
                     "email": updated_email,
                     "firstName": updated_first,
                     "lastName": updated_last,
+                    "description": updated_description,
                 }
             ),
             "Profile updated.",

@@ -108,7 +108,12 @@ def test_profileRejectsTheEmailBeforeTheOtherFields(monkeypatch, capsys):
         def handleGetProfile(self, request):
             return Response(
                 Response.OK,
-                data={"email": "ada@ilstu.edu", "firstName": "Ada", "lastName": "Lovelace"},
+                data={
+                    "email": "ada@ilstu.edu",
+                    "firstName": "Ada",
+                    "lastName": "Lovelace",
+                    "description": "",
+                },
             )
 
         def checkProfileEmail(self, token, email):
@@ -126,6 +131,7 @@ def test_profileRejectsTheEmailBeforeTheOtherFields(monkeypatch, capsys):
 
     assert users.request["email"] == "ada@ilstu.edu"
     assert users.request["firstName"] == "Ada"
+    assert users.request["description"] == "notes"
     assert "Email must end with @ilstu.edu" in capsys.readouterr().out
 
 
@@ -142,13 +148,19 @@ def test_profileRetriesAWrongCurrentPassword(monkeypatch):
         def handleGetProfile(self, request):
             return Response(
                 Response.OK,
-                data={"email": "ada@ilstu.edu", "firstName": "Ada", "lastName": "Lovelace"},
+                data={
+                    "email": "ada@ilstu.edu",
+                    "firstName": "Ada",
+                    "lastName": "Lovelace",
+                    "description": "Keeps this bio",
+                },
             )
 
         def checkProfileEmail(self, token, email):
             return normalizeIlstuEmail(email)
 
         def handleUpdateProfile(self, request):
+            self.request = request
             return Response(Response.OK)
 
         def handleChangePassword(self, request):
@@ -160,6 +172,7 @@ def test_profileRetriesAWrongCurrentPassword(monkeypatch):
     users = Users()
     ProfileMenu(ConsoleIO(), SessionState(), users, None)._handle_view_and_update_profile("token")
     assert users.passwords == ["wrong123", "secret12"]
+    assert users.request["description"] == "Keeps this bio"
 
 
 @pytest.mark.parametrize(

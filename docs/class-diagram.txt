@@ -1,154 +1,417 @@
 classDiagram
+    %% --- CLI Layer Relationships ---
+    Application *-- Database : manages
+    Application *-- SessionManager : holds
+    Application *-- EmailService : manages
+    Application *-- UserController : builds
+    Application *-- AuthController : builds
+    Application *-- PasswordRecoveryController : builds
+    Application *-- GroupController : builds
+    Application *-- GroupFileController : builds
+    Application *-- MembershipController : builds
+    Application *-- SchedulingController : builds
+    Application *-- MeetingController : builds
+    Application ..> MeetingRetrievalService : processes reminders via
+    Application --> CLIApp : provides controllers to
+
+    CLIApp --> ConsoleIO : uses
+    CLIApp --> SessionState : tracks
+    CLIApp --> AuthMenu : delegates guest flow to
+    CLIApp --> ProfileMenu : delegates profile flow to
+    CLIApp --> GroupMenu : delegates group flow to
+    CLIApp --> SchedulingMenu : delegates scheduling flow to
+    CLIApp --> AuthController : logs out via
+
+    BaseMenu <|-- AuthMenu
+    BaseMenu <|-- ProfileMenu
+    BaseMenu <|-- GroupMenu
+    BaseMenu <|-- SchedulingMenu
+    BaseMenu --> ConsoleIO : uses
+    BaseMenu --> SessionState : tracks
+
+    AuthMenu --> AuthController : uses
+    AuthMenu --> UserController : uses
+    AuthMenu --> PasswordRecoveryController : uses
+    AuthMenu --> MembershipController : redeems invite after registration
+
+    ProfileMenu --> UserController : uses
+    ProfileMenu --> AuthController : uses
+
+    GroupMenu --> GroupController : uses
+    GroupMenu --> MembershipController : uses
+    GroupMenu --> GroupFileController : uses
+
+    SchedulingMenu --> SchedulingController : uses
+    SchedulingMenu --> MeetingController : uses
+    SchedulingMenu --> GroupController : fetches active group via
+    SchedulingMenu --> MembershipController : fetches roster for reminders/conflicts via
+
+    %% --- Controller to Service Dependencies ---
+    UserController ..> UserService : delegates to
+    UserController ..> AuthenticationService : validates token via
+
+    AuthController ..> AuthenticationService : coordinates access via
+
+    PasswordRecoveryController ..> PasswordRecoveryService : delegates to
+
+    GroupController ..> GroupService : delegates to
+    GroupController ..> AuthenticationService : validates token via
+
+    GroupFileController ..> GroupFileService : delegates upload/download tasks to
+    GroupFileController ..> AuthenticationService : validates token via
+
+    MembershipController ..> GroupMembershipService : delegates unwrapped data to
+    MembershipController ..> AuthenticationService : validates token via
+
+    SchedulingController ..> MeetingSuggestionService : delegates to
+    SchedulingController ..> AuthenticationService : validates token via
+
+    MeetingController ..> MeetingRetrievalService : delegates to
+    MeetingController ..> AuthenticationService : validates token via
+
+    %% --- CLI Presentation Layer ---
+    class Application {
+      +database: Database
+      +sessionManager: SessionManager
+      +mailHost: str | None
+      +emailService: EmailService
+      +userController: UserController
+      +authController: AuthController
+      +passwordRecoveryController: PasswordRecoveryController
+      +groupController: GroupController
+      +groupFileController: GroupFileController
+      +membershipController: MembershipController
+      +schedulingController: SchedulingController
+      +meetingController: MeetingController
+      -reminderThread: Thread | None
+      -reminderStop: Event
+      +close() None
+      +startReminderLoop() None
+      +stopReminderLoop() None
+      -runReminderLoop() None
+    }
+
+
+    class CLIApp {
+      -io: ConsoleIO
+      -sessionState: SessionState
+      -authMenu: AuthMenu
+      -profileMenu: ProfileMenu
+      -groupMenu: GroupMenu
+      -schedulingMenu: SchedulingMenu
+      -authController: AuthController
+      +run() None
+      -showMainMenu() None
+    }
+
+    class ConsoleIO {
+      +printOutput(message: str) None
+      +promptString(label: str) str
+      +promptInt(label: str) int
+      +promptOptionalInt(label: str) int | None
+      +promptPassword(label: str) str
+      +promptDateTime(label: str) datetime
+      +promptOptionalDateTime(label: str) datetime | None
+      +promptChoice(options: list[str]) int
+    }
+
+    class SessionState {
+      -currentToken: str | None
+      -activeGroupId: int | None
+      -activeGroupName: str | None
+      +setToken(token: str) None
+      +getToken() str
+      +clear() None
+      +isAuthenticated() bool
+      +getActiveGroupId() int | None
+      +getActiveGroupName() str | None
+      +setActiveGroupId(groupId: int | None, groupName: str | None) None
+    }
+
+    class BaseMenu {
+      <<abstract>>
+      #io: ConsoleIO
+      #sessionState: SessionState
+      +show()* None
+      #selectGroup(token: str, groupController: GroupController) int | None
+      #ensureActiveGroup(token: str, groupController: GroupController) int | None
+    }
+
+    class AuthMenu {
+      -authController: AuthController
+      -userController: UserController
+      -recoveryController: PasswordRecoveryController
+      -membershipController: MembershipController
+      +show() None
+      -handleLoginFlow() None
+      -handleRegisterFlow() None
+      -handleRecoveryFlow() None
+      -handleInviteTokenFlow() None
+    }
+
+    class ProfileMenu {
+      -userController: UserController
+      -authController: AuthController
+      +show() None
+      -handleViewAndUpdateProfile(token: str) None
+      -handleScheduleFlow() None
+      -handleManualEditSchedule(token: str) None
+      -handleIcsImportFlow() None
+      -handleDeleteAccountFlow(token: str) bool
+    }
+
+    class GroupMenu {
+      -groupController: GroupController
+      -membershipController: MembershipController
+      -fileController: GroupFileController
+      +show() None
+      -handleEditGroupDetails(token: str, groupId: int) None
+      -handleMembersFlow() None
+      -handleFilesFlow() None
+      -handleDeleteGroupFlow(token: str) None
+    }
+
+    class SchedulingMenu {
+      -schedulingController: SchedulingController
+      -meetingController: MeetingController
+      -groupController: GroupController
+      -membershipController: MembershipController
+      +show() None
+      -handlePollFlow() None
+      -handleMeetingsFlow() None
+      -handleReportConflictFlow(token: str) None
+      -handleCancelMeetingFlow(token: str) None
+    }
+
+    %% --- Controller Classes (CLI) ---
+    class UserController {
+      -userService: UserService
+      -authService: AuthenticationService
+      +handleRegisterUser(email: str, password: str, firstName: str, lastName: str) str
+      +handleGetProfile(token: str) tuple[bool, Any, str]
+      +handleUpdateProfile(token: str, email: str, firstName: str, lastName: str, description: str, newPassword: str) str
+      +handleDeleteAccount(token: str, password: str) str
+      +handleUploadIcs(token: str, icsFilePath: str) str
+      +handleGetSchedule(token: str) str
+      +fetchScheduleSlots(token: str) list[TimeSlot]
+      +handleUpdateSchedule(token: str, slots: list[TimeSlot]) str
+    }
+
+    class AuthController {
+      -authService: AuthenticationService
+      +handleLogin(email: str, password: str) str
+      +handleLogout(token: str) str
+    }
+
+    class PasswordRecoveryController {
+      -recoveryService: PasswordRecoveryService
+      +handleForgotPassword(email: str) str
+      +handleResetPassword(token: str, newPassword: str) str
+    }
+
+    class GroupController {
+      -groupService: GroupService
+      -authService: AuthenticationService
+      +fetchUserGroups(token: str) list[Group]
+      +handleCreateGroup(token: str, name: str, description: str) str
+      +handleEditGroup(token: str, groupId: int, name: str, description: str) str
+      +handleDeleteGroup(token: str, groupId: int) str
+      +handleGetMyGroups(token: str) str
+      +handleSendManualReminder(token: str, groupId: int, targetUserIds: list[int], message: str) str
+      +handleReportConflict(token: str, groupId: int, meetingId: int, targetUserIds: list[int], message: str) str
+      +handleCancelMeeting(token: str, groupId: int, meetingId: int) str
+    }
+
+    class GroupFileController {
+      -fileService: GroupFileService
+      -authService: AuthenticationService
+      +fetchGroupFiles(token: str, groupId: int) list[GroupFile]
+      +handleGetGroupFiles(token: str, groupId: int) str
+      +handleUploadFile(token: str, groupId: int, localFilePath: str) str
+      +handleDownloadFile(token: str, groupId: int, fileId: int, destinationPath: str) str
+      +handleDeleteFile(token: str, groupId: int, fileId: int) str
+    }
+
+    class MembershipController {
+      -membershipService: GroupMembershipService
+      -authService: AuthenticationService
+      +fetchGroupMembers(token: str, groupId: int) list[User]
+      +handleGetGroupMembers(token: str, groupId: int) str
+      +handleSendInvite(token: str, groupId: int, inviteeEmail: str) str
+      +handleAcceptInvite(token: str, inviteToken: str) str
+      +handleDeclineInvite(token: str, inviteToken: str) str
+      +handleRemoveMember(token: str, groupId: int, targetUserId: int) str
+      +handleLeaveGroup(token: str, groupId: int) str
+    }
+
+    class SchedulingController {
+      -suggestionService: MeetingSuggestionService
+      -authService: AuthenticationService
+      +fetchActivePoll(token: str, groupId: int) MeetingPoll | None
+      +formatPollDetails(poll: MeetingPoll, status: dict | None) str
+      +handleGetActivePollDetails(token: str, groupId: int) tuple[bool, Any, str]
+      +handleGenerateSuggestions(token: str, groupId: int, windowStart: datetime, windowEnd: datetime, durationMinutes: int, cadence: str) str
+      +handleResetPoll(token: str, groupId: int) str
+      +handleFinalizeMeeting(token: str, groupId: int, suggestionId: int) str
+      +handleCastVote(token: str, pollId: int, suggestionId: int, preference: str) str
+      +fetchPollStatus(token: str, pollId: int) dict | None
+      +handleGetPollStatus(token: str, pollId: int) str
+    }
+
+    class MeetingController {
+      -retrievalService: MeetingRetrievalService
+      -authService: AuthenticationService
+      +fetchUserMeetings(token: str) list[TimeSlot]
+      +handleGetMyMeetings(token: str) str
+      +handleExportIcs(token: str, meetingId: int, destinationPath: str) str
+      +handleShareMeeting(token: str, meetingId: int, recipientEmail: str) str
+      +handleShareAllMeetings(token: str, recipientEmail: str) str
+      +handleSetReminder(token: str, meetingId: int, remindAt: datetime) str
+    }
 
     %% --- Core Entities & Domain Architecture ---
-    User "1" *-- "1" AvailabilitySchedule : Contains
+    User "1" *-- "1" UserProfile : Has
     User "1..*" -- "0..*" Group : Make up a
     User "1" -- "0..1" UserSession : Accesses via
-    User "1" *-- "0..*" ExternalCalendarFile : Owns
+    User "1" -- "0..*" Invitation : Sends / Receives
+    User "1" -- "0..*" Vote : Casts
+    UserProfile "1" *-- "1" AvailabilitySchedule : Contains
 
     AvailabilitySchedule "1" *-- "0..*" TimeSlot : Composed of
-    ScheduledMeeting "1" *-- "0..*" TimeSlot : Composed of
-    CalendarParser <|.. IcsParser
+    CalendarParser <|.. IcsParser : implements
 
-    User "1" -- "0..*" Invitation : Receives
-    User "1" -- "0..*" Vote : Casts
+    Group "1" -- "0..*" MeetingPoll : Tracks Suggestions
     Group "1" -- "0..*" Invitation : Tied to
-    Group "1" -- "0..*" ScheduledMeeting : Has
-    Group "1" -- "0..*" Notification : Dispatches
-    Group "1" -- "0..*" GroupFileService : manages
+    Group "1" *-- "0..*" GroupFile : Manages
+    Group "1" *-- "0..*" TimeSlot : Tracks lifecycle of
     MeetingPoll "1" *-- "0..*" Vote : Aggregates
-    MeetingPoll "0..1" -- "1" TimeSlot : Proposes
-    MeetingGenerator ..> MeetingPoll
-    MeetingGenerator "1" -- "0..*" TimeSlot : Evaluated by
-    IcsParser o-- ExternalCalendarFile : Holds reference to
+    MeetingPoll "0..1" -- "1..*" TimeSlot : Proposes
+    MeetingGenerator ..> MeetingPoll : Creates
+    MeetingGenerator "1" -- "0..*" TimeSlot : Generates
 
     %% --- Structural Domain Elements ---
     class CalendarParser {
       <<abstract>>
-      +validateFormat(fileBytes: byte) bool
-      +parseToSlots(fileBytes: byte) List[TimeSlot]
+      +validateFormat(fileBytes: bytes) bool
+      +parseToSlots(fileBytes: bytes) list[TimeSlot]
     }
 
     class TimeSlot {
-      +startTime: DateTime
-      +endTime: DateTime
-      -cadence: str
-      +getDuration() long
+      <<dataclass>>
+      +slotId: int
+      +startTime: datetime
+      +endTime: datetime
+      +cadence: str
+      +getDuration() int
       +overlaps(other: TimeSlot) bool
-      +occursAt(dateTime: DateTime) bool
+      +occursAt(dateTime: datetime) bool
     }
 
     %% --- Domain Classes ---
     class User {
-      -userId: int
-      -email: str
+      +userId: int
+      +email: str
+      +profile: UserProfile
+      +updateProfileDetails(firstName: str, lastName: str, description: str) None
+    }
+
+    class UserProfile {
+      +firstName: str
+      +lastName: str
+      +description: str
       -passwordHash: str
-      -firstName: str
-      -lastName: str
-      -allowEmailReminders: bool
+      +allowEmailReminders: bool
+      -availability: AvailabilitySchedule
+      -externalCalendarFile: bytes
+      +updateAvailabilitySchedule(slots: list[TimeSlot]) None
     }
 
     class AvailabilitySchedule {
-      -availableSlots: List[TimeSlot]
-      +retrieveAvailabilitySchedule() List[TimeSlot]
-      +updateAvailabilitySchedule() void
-      +clearAvailabilitySchedule() void
+      -availableSlots: list[TimeSlot]
     }
 
     class UserSession {
       <<dataclass>>
-      -userSessionId: str
-      -userId: int
-      -token: str
-      -loginTime: Calendar
-      -expiryTime: Calendar
+      +userSessionId: str
+      +userId: int
+      +token: str
+      +loginTime: datetime
+      +expiryTime: datetime
     }
 
     class Group {
-      -groupId: int
-      -groupName: str
-      -description: str
+      +groupId: int
+      +groupName: str
+      +description: str
+      -files: list[GroupFile]
+      -scheduledMeetings: list[TimeSlot]
+      -prospectiveMeetings: list[TimeSlot]
+      +addFile(file: GroupFile) None
+      +removeFile(fileId: int) None
+      +getFile(fileId: int) GroupFile
+      +scheduleMeeting(slot: TimeSlot) None
+      +finalizeMeeting(slotId: int) None
+      +cancelScheduledMeeting(slotId: int) None
     }
 
-    class ScheduledMeeting {
-      -meetingId: int
-      -meetingName: str
-      -scheduledSlots: List[TimeSlot]
-      +cancelMeeting() void
-      %%+setNotification() void
-    }
-
-    class Notification {
-      -notificationId: int
-      -status: str
-      -message: str
-      +setMessage() void
+    class GroupFile {
+      <<dataclass>>
+      +fileId: int
+      +group: Group
+      +fileName: str
+      +filePath: str
+      +uploadedAt: datetime
     }
 
     class Invitation {
-      -inviterUserId: int
-      -inviteToken: str
+      +invitationId: int
+      +group: Group
+      +inviter: User
+      +invitee: User | None
       -inviteeEmail: str
-      -status: str
-      -expiresAt: Calendar
-      %%+sendInviteRequest() void -should be done via emailService
-      %%+joinViaInvite() void -keep in groupMembershipService
-      %%+declineInvite() void -keep in groupMembershipService
+      +inviteToken: str
+      +status: str
+      +expiresAt: datetime
+      +getInviteeEmail() str
       +isExpired() bool
     }
 
     class MeetingPoll {
-      -pollId: int
-      -closesAt: Calendar
-      -isActive: bool
-      -voteTally: Dict
-      -alreadyVoted: List[User]
-      +tallyVotes() void
+      +pollId: int
+      +closesAt: datetime
+      +isActive: bool
+      -votes: list[Vote]
+      -voteTally: dict[int, dict[str, int]]
+      +tallyVotes() None
+      +addVote(userId: int, suggestionId: int, preference: str) None
+      +changeVote(userId: int, suggestionId: int, newPreference: str) None
+      +getVoterIds() list[int]
     }
 
     class Vote {
-      -voteId: int
-      -votePreference: str
-      +submitVote() void
-      +changeVote() void
+      <<dataclass>>
+      +voteId: int
+      +userId: int
+      +suggestionId: int
+      +votePreference: str
     }
 
     class MeetingGenerator {
-      -suggestedMeetings: List[TimeSlot]
-      -constraints: Calendar
-      +resetMeetingSuggestions() void
-      +setMeetingConstraints() void
-      +generateMeetingSuggestions(availabilitySchedules: list) list[TimeSlot]
+      -suggestedMeetings: list[TimeSlot]
+      -constraints: dict
+      +resetMeetingSuggestions() None
+      +setMeetingConstraints(constraints: dict) None
+      +generateMeetingSuggestions(availabilitySchedules: list[AvailabilitySchedule]) list[TimeSlot]
       +createMeetingPoll(slots: list[TimeSlot]) MeetingPoll
     }
 
-    class ExternalCalendarFile {
-      -fileName: str
-      -fileSize: long
-      -fileContent: byte
-      -uploadedAt: Calendar
-    }
-
-    %% --- Controller to Service Dependencies ---
-    UserController ..> UserService : delegates to
-    AuthController ..> AuthenticationService : coordinates access via
-    PasswordRecoveryController ..> PasswordRecoveryService : delegates to
-    GroupController ..> GroupService : delegates to
-    GroupFileController ..> GroupFileService : delegates upload/download tasks to
-    MembershipController ..> GroupMembershipService : delegates unwrapped data to
-    AvailabilityController ..> AvailabilityService : delegates to
-    SchedulingController ..> MeetingSuggestionService : delegates to
-    SchedulingController ..> MeetingFinalizationService : delegates to
-    VoteController ..> VotingService : delegates to
-    MeetingController ..> MeetingRetrievalService : delegates to
-    MeetingController ..> ConflictReportingService : delegates to
-    MeetingController ..> IcsExporter : uses
-    NotificationController ..> GroupNotificationService : delegates to
-
     %% --- Service to Repository & Utility Dependencies ---
     UserService ..> UserRepository : uses
-    UserService ..> UserProfileRepository : uses
     UserService ..> PasswordHasher : uses
+    UserService ..> CalendarParser : uses
+    UserService ..> EmailService : uses
+    UserService ..> SessionManager : invalidates sessions via
+    UserService ..> GroupRosterRepository : cleans up memberships via
 
     AuthenticationService ..> UserRepository : uses
     AuthenticationService ..> SessionManager : delegates tracking to
@@ -156,380 +419,274 @@ classDiagram
     PasswordRecoveryService ..> UserRepository : uses
     PasswordRecoveryService ..> TokenProvider : uses
     PasswordRecoveryService ..> EmailService : uses
+    PasswordRecoveryService ..> PasswordHasher : uses
 
     GroupService ..> GroupRepository : uses
     GroupService ..> GroupRosterRepository : uses
+    GroupService ..> ScheduledMeetingRepository : uses
+    GroupService ..> EmailService : uses
+    GroupService ..> GroupFileService : cleans up files via
 
-    GroupMembershipService ..> GroupRosterRepository : uses interface
-    GroupMembershipService ..> GroupInvitationRepository : uses interface
+    GroupMembershipService ..> GroupRosterRepository : uses
+    GroupMembershipService ..> GroupInvitationRepository : uses
+    GroupMembershipService ..> UserRepository : uses
+    GroupMembershipService ..> TokenProvider : generates tokens via
+    GroupMembershipService ..> EmailService : uses
 
-    GroupFileService ..> GroupFileRepository : delegates database entries to
-
-    AvailabilityService ..> AvailabilityScheduleRepository : uses
-    AvailabilityService ..> CalendarParser : uses interface
+    GroupFileService ..> GroupRepository : uses
+    GroupFileService ..> Group : updates
 
     MeetingSuggestionService ..> MeetingGenerator : instantiates
     MeetingSuggestionService ..> MeetingPollRepository : uses
-    MeetingSuggestionService ..> AvailabilityScheduleRepository : uses
-
-    VotingService ..> VoteRepository : uses
-    VotingService ..> MeetingPollRepository : depends on interface
-    MeetingPollRepository <|.. MeetingPollRepository : implements
-
-    MeetingFinalizationService ..> ScheduledMeetingRepository : uses
-    MeetingFinalizationService ..> MeetingPollRepository : uses
-    MeetingFinalizationService ..> GroupNotificationService : uses
+    MeetingSuggestionService ..> ScheduledMeetingRepository : persists finalized slots via
+    MeetingSuggestionService ..> GroupRepository : updates group meeting lists via
+    MeetingSuggestionService ..> GroupRosterRepository : fetches members via
+    MeetingSuggestionService ..> EmailService : notifies members via
 
     MeetingRetrievalService ..> ScheduledMeetingRepository : uses
+    MeetingRetrievalService ..> IcsExporter : uses
+    MeetingRetrievalService ..> EmailService : sends .ics via
+    MeetingRetrievalService ..> UserRepository : checks preferences & emails via
 
-    ConflictReportingService ..> SchedulingConflictReportRepository : uses
-    ConflictReportingService ..> EmailService : uses
-
-    GroupNotificationService ..> EmailService : uses
-    GroupNotificationService ..> GroupRosterRepository : uses
-
-    %% --- Component Utility Dependencies ---
     SessionManager ..> TokenProvider : signs/verifies with
     SessionManager "1" *-- "0..*" UserSession : tracks in memory or cache
-    PasswordRecoveryService ..> AuthEmailTemplateFactory : uses
-    ConflictReportingService ..> SchedulingEmailTemplateFactory : uses
-    GroupNotificationService ..> GroupEmailTemplateFactory : uses
-    GroupMembershipService ..> GroupEmailTemplateFactory : uses
-
-    %% --- DuckDB Relational API Architecture Connections ---
-    UserRepository ..> DuckDBConnection : uses
-    UserProfileRepository ..> DuckDBConnection : uses
-    GroupRepository ..> DuckDBConnection : uses
-    GroupRosterRepository ..> DuckDBConnection : uses
-    GroupFileRepository ..> DuckDBConnection : queries metadata tables via
-    GroupInvitationRepository ..> DuckDBConnection : uses
-    AvailabilityScheduleRepository ..> DuckDBConnection : uses
-    MeetingPollRepository ..> DuckDBConnection : encapsulates
-    VoteRepository ..> DuckDBConnection : uses
-    ScheduledMeetingRepository ..> DuckDBConnection : uses
-    SchedulingConflictReportRepository ..> DuckDBConnection : uses
-
-    %% --- Service Classes ---
-    class UserService {
-      -userRepo: UserRepository
-      -profileRepo: UserProfileRepository
-      -hasher: PasswordHasher
-      +registerUser(email: str, passwordHash: str, firstName: str, lastName: str) User
-      +updateProfileData(userId: int, email: str, firstName: str, lastName: str) void
-      +deleteUserAccount(userId, password) void
-    }
-
-    class AuthenticationService {
-      -userRepo: UserRepository
-      -sessionManager: SessionManager
-      +login(email, password) UserSession
-      +logout(token) void
-      +validateToken(token) bool
-    }
-
-    class PasswordRecoveryService {
-      -userRepo: UserRepository
-      -tokenProvider: TokenProvider
-      -emailService: EmailService
-      +requestResetLink(email) void
-      +completePasswordReset(token, newPassword) void
-    }
-
-    class GroupService {
-      -groupRepo: GroupRepository
-      -rosterRepo: GroupRosterRepository
-      +createGroup(userId, name, desc) Group
-      +modifyGroupDetails(groupId, name, desc) void
-      +deleteGroup(groupId) void
-      +getGroups(userId) list[Group]
-    }
-
-    class GroupFileService {
-      -fileRepo: GroupFileRepository
-      -storageDirectory: str
-      +attachFileToGroup(groupId: int, fileName: str, fileBytes: byte) int
-      +getFileStream(fileId: int) tuple[str, str]
-      +removeFileFromGroup(fileId: int) void
-    }
-
-    class GroupMembershipService {
-      -rosterRepo: GroupRosterRepository
-      -inviteRepo: GroupInvitationRepository
-      +inviteUser(groupId: int, email: str) void
-      +processInviteLink(token: str, userId: int) void
-      +removeMemberFromRoster(groupId: int, targetUserId: int) void
-      +leaveGroup(userId: int, groupId: int) void
-    }
-
-    class AvailabilityService {
-      -scheduleRepo: AvailabilityScheduleRepository
-      -parser: CalendarParser
-      +importIcsCalendar(userId: int, rawfileBytes: byte) void
-      +getUserAvailability(userId: int) AvailabilitySchedule
-      +saveManualSchedule(userId: int, slots: List[TimeSlot]) void
-    }
-
-    class MeetingSuggestionService {
-      -generator: MeetingGenerator
-      -pollRepo: MeetingPollRepository
-      -scheduleRepo: AvailabilityScheduleRepository
-      +generateSuggestions(groupId: int, constraints: Calendar) MeetingPoll
-      +resetActivePoll(groupId: int) void
-    }
-
-    class VotingService {
-      -voteRepo: VoteRepository
-      -pollRepo: MeetingPollRepository
-      +castVote(userId, pollId, suggestionId, preference) void
-      +getUnvotedMembers(groupId) List[User]
-    }
-
-    class MeetingFinalizationService {
-      -meetingRepo: ScheduledMeetingRepository
-      -pollRepo: MeetingPollRepository
-      -notifier: NotificationService
-      +confirmFinalTime(groupId: int, suggestionId: int) ScheduledMeeting
-    }
-
-    class MeetingRetrievalService {
-      -meetingRepo: ScheduledMeetingRepository
-      getUserMeetings(userId) List[ScheduledMeeting]
-      shareUserMeetings() void
-    }
-
-    class ConflictReportingService {
-      -conflictRepo: SchedulingConflictReportRepository
-      -emailService: EmailService
-      +reportConflict(userId, meetingId, reason) void
-    }
-
-    class GroupNotificationService {
-      -emailService: EmailService
-      -rosterRepo: GroupRosterRepository
-      +dispatchManualReminder(groupId, targetUserIds, message) void
-    }
-
-    %% --- DuckDB Core API Engine ---
-    class DuckDBConnection {
-      -connectionPath: str
-      +cursor() object
-      +sql(query: str) object
-    }
-
-    %% --- Repository Classes (DuckDB Relational Handlers) ---
-    class UserRepository {
-      -db: DuckDBConnection
-      +findByEmail(email: str) User
-      +save(user: User) void
-      +delete(id: int) void
-    }
-
-    class UserProfileRepository {
-      -db: DuckDBConnection
-      +findByUserId(userId: int) UserProfile
-      +save(profile: UserProfile) void
-    }
-
-    class GroupRepository {
-      -db: DuckDBConnection
-      +findById(id: int) list[User]
-      +findAllByUserId(userId: int) list[Group]
-      +save(group: Group) void
-      +delete(id: int) void
-    }
-
-    class GroupRosterRepository {
-      -db: DuckDBConnection
-      +findByGroupId(groupId: int) List[User]
-      +save(roster: GroupRoster) void
-    }
-
-    class GroupInvitationRepository {
-      -db: DuckDBConnection
-      +findByToken(token: str) GroupInvitation
-      +findAllActiveByGroup(groupId: int) List[GroupInvitation]
-      +save(invite: GroupInvitation) void
-    }
-
-    class GroupFileRepository {
-      -db: DuckDBConnection
-      +saveFileMetadata(groupId: int, fileName: str, filePath: str) int
-      +findById(fileId: int) GroupFile
-      +deleteById(fileId: int) void
-    }
-
-    class AvailabilityScheduleRepository {
-      -db: DuckDBConnection
-      +findByUserId(userId: int) AvailabilitySchedule
-      +save(schedule: AvailabilitySchedule) void
-    }
-
-    class MeetingPollRepository {
-      <<interface>>
-      +findActiveByGroupId(groupId: int) MeetingPoll
-      +save(poll: MeetingPoll) void
-      +delete(poll: MeetingPoll) void
-    }
-
-    class MeetingPollRepository {
-      -db: DuckDBConnection
-      +findActiveByGroupId(groupId: int) MeetingPoll
-      +save(poll: MeetingPoll) void
-      +delete(poll: MeetingPoll) void
-    }
-
-    class VoteRepository {
-      -db: DuckDBConnection
-      +findByPollAndUser(pollId: int, userId: int) Vote
-      +save(vote: Vote) void
-      +clearByPollId(pollId: int) void
-    }
-
-    class ScheduledMeetingRepository {
-      -db: DuckDBConnection
-      +findAllByUserId(userId: int) List[ScheduledMeeting]
-      +save(meeting: ScheduledMeeting) void
-    }
-
-    class SchedulingConflictReportRepository {
-      -db: DuckDBConnection
-      +save(report: SchedulingConflictReport) void
-      +findByMeetingId(meetingId: int) List[SchedulingConflictReport]
-    }
-
-    %% --- Controller Classes ---
-    class UserController {
-      -userService: UserService
-      +handleRegisterUser(request) Response
-      +handleUpdateProfile(request) Response
-      +handleDeleteAccount(request) Response
-    }
-
-    class AuthController {
-      -authService: AuthenticationService
-      +handleLogin(request) Response
-      +handleLogout(request) Response
-    }
-
-    class PasswordRecoveryController {
-      -recoveryService: PasswordRecoveryService
-      +handleForgotPassword(request) Response
-      +handleResetPassword(request) Response
-    }
-
-    class GroupController {
-      -groupService: GroupService
-      +handleCreateGroup(request) Response
-      +handleEditGroup(request) Response
-      +handleDeleteGroup(request) Response
-      +handleGetMyGroups(request) Response
-    }
-
-    class GroupFileController {
-      -fileService: GroupFileService
-      +handleUploadFile(request) Response
-      +handleDownloadFile(request) Response
-      +handleDeleteFile(request) Response
-    }
-
-    class MembershipController {
-      -membershipService: GroupMembershipService
-      +handleSendInvite(httpRequest: object) HttpResponse
-      +handleAcceptInvite(httpRequest: object) HttpResponse
-      +handleRemoveMember(request) HttpResponse
-      +handleLeaveGroup(request) HttpResponse
-    }
-
-    class AvailabilityController {
-      -availabilityService: AvailabilityService
-      +handleUploadIcs(request) Response
-      +handleGetSchedule(request) Response
-      +handleUpdateSchedule(request) Response
-    }
-
-    class SchedulingController {
-      -suggestionService: MeetingSuggestionService
-      -finalizationService: MeetingFinalizationService
-      +handleGenerateSuggestions(request) Response
-      +handleResetPoll(request) Response
-      +handleFinalizeMeeting(request) Response
-    }
-
-    class VoteController {
-      -votingService: VotingService
-      +handleCastVote(request) Response
-      +handleGetPollStatus(request) Response
-    }
-
-    class MeetingController {
-      -retrievalService: MeetingRetrievalService
-      -conflictService: ConflictReportingService
-      +handleGetMyMeetings(request) Response
-      +handleReportConflict(request) Response
-      +handleExportIcs(request) Response
-    }
-
-    class NotificationController {
-      -notificationService: GroupNotificationService
-      +handleSendManualReminder(request) Response
-    }
 
     %% --- Infrastructure Utilities ---
     class IcsParser {
-      +validateFormat(fileBytes: byte) bool
-      +parseToTimeSlots(fileBytes: byte) List[TimeSlot]
+      +validateFormat(fileBytes: bytes) bool
+      +parseToSlots(fileBytes: bytes) list[TimeSlot]
     }
 
     class IcsExporter {
       -version: str
-      +exportMeetingToIcs(meeting: ScheduledMeeting) byte
+      +exportMeetingToIcs(slot: TimeSlot) bytes
     }
 
     class PasswordHasher {
       -algorithm: str
       -saltLength: int
+      +validateComplexity(password: str) bool
       +hash(password: str) str
       +verify(password: str, hash: str) bool
     }
 
     class TokenProvider {
       -secretKey: str
-      -tokenValidityInMs: long
-      +generateToken(payload) str
-      +validateToken(token) bool
-      +getPayload(token) str
+      -tokenValidityInMs: int
+      +generateToken(payload: dict) str
+      +validateToken(token: str) bool
+      +getPayload(token: str) dict
     }
 
     class SessionManager {
-      -activeSessions: Map[str, UserSession]
+      -activeSessions: dict[str, UserSession]
       +createSession(userId: int) UserSession
-      +getSession(token: str) UserSession
+      +getSession(token: str) UserSession | None
       +isSessionActive(token: str) bool
-      +extendSession(token: str, duration: int) void
-      +removeSession(token: str) void
+      +extendSession(token: str, duration: int) None
+      +removeSession(token: str) None
     }
 
     class EmailService {
       -smtpClient: object
       -senderAddress: str
-      +sendEmail(to, subject, body) void
-      +sendBulkEmail(toList, subject, body) void
+      +sendEmail(to: str, subject: str, body: str) None
+      +sendBulkEmail(toList: list[str], subject: str, body: str) None
     }
 
-    class AuthEmailTemplateFactory {
-      -templateCache: Map[str, str]
-      +buildConfirmationEmail(firstName: str, email: str) str
-      +buildResetEmail(token: str) str
-      +buildEmailAuthenticationEmail(token: str) str
+    %% --- Service Classes ---
+    class UserService {
+      -userRepo: UserRepository
+      -rosterRepo: GroupRosterRepository
+      -hasher: PasswordHasher
+      -parser: CalendarParser
+      -emailService: EmailService
+      -sessionManager: SessionManager
+      +registerUser(email: str, password: str, firstName: str, lastName: str) User
+      +updateProfileData(userId: int, email: str, firstName: str, lastName: str, description: str, newPassword: str) None
+      +deleteUserAccount(userId: int, password: str) None
+      +importIcsCalendar(userId: int, rawFileBytes: bytes) None
+      +getUserById(userId: int) User
+      +getAvailabilitySchedule(userId: int) AvailabilitySchedule
+      +saveManualSchedule(userId: int, slots: list[TimeSlot]) None
     }
 
-    class GroupEmailTemplateFactory {
-      -templateCache: Map[str, str]
-      +buildInvitationEmail(groupName: str, token: str) str
+    class AuthenticationService {
+      -userRepo: UserRepository
+      -sessionManager: SessionManager
+      +login(email: str, password: str) UserSession
+      +logout(token: str) None
+      +validateToken(token: str) bool
+      +getUserIdFromToken(token: str) int
     }
 
-    class SchedulingEmailTemplateFactory {
-      -templateCache: Map[str, str]
-      +buildMeetingNoticeEmail(meeting: ScheduledMeeting) str
-      +buildConflictNoticeEmail(report: SchedulingConflictReport) str
+    class PasswordRecoveryService {
+      -userRepo: UserRepository
+      -hasher: PasswordHasher
+      -tokenProvider: TokenProvider
+      -emailService: EmailService
+      +requestResetLink(email: str) None
+      +completePasswordReset(token: str, newPassword: str) None
+    }
+
+    class GroupService {
+      -groupRepo: GroupRepository
+      -rosterRepo: GroupRosterRepository
+      -meetingRepo: ScheduledMeetingRepository
+      -fileService: GroupFileService
+      -emailService: EmailService
+      +createGroup(userId: int, name: str, desc: str) Group
+      +modifyGroupDetails(userId: int, groupId: int, name: str, desc: str) None
+      +deleteGroup(userId: int, groupId: int) None
+      +getGroups(userId: int) list[Group]
+      +dispatchManualReminder(groupId: int, targetUserIds: list[int], message: str) None
+      +dispatchManualConflictReport(reporterUserId: int, groupId: int, meetingId: int, targetUserIds: list[int], message: str) None
+      +cancelMeeting(userId: int, groupId: int, meetingId: int) None
+    }
+
+    class GroupFileService {
+      -groupRepo: GroupRepository
+      -storageDirectory: str
+      +attachFileToGroup(groupId: int, fileName: str, fileBytes: bytes) int
+      +getFileStream(fileId: int) tuple[str, str]
+      +removeFileFromGroup(fileId: int) None
+    }
+
+    class GroupMembershipService {
+      -rosterRepo: GroupRosterRepository
+      -inviteRepo: GroupInvitationRepository
+      -userRepo: UserRepository
+      -tokenProvider: TokenProvider
+      -emailService: EmailService
+      +inviteUser(groupId: int, inviterId: int, inviteeEmail: str) None
+      +acceptInvite(token: str, userId: int) None
+      +declineInvite(token: str, userId: int) None
+      +removeMemberFromRoster(groupId: int, actorUserId: int, targetUserId: int) None
+      +leaveGroup(userId: int, groupId: int) None
+    }
+
+    class MeetingSuggestionService {
+      %% -generator: MeetingGenerator
+      -pollRepo: MeetingPollRepository
+      -meetingRepo: ScheduledMeetingRepository
+      -rosterRepo: GroupRosterRepository
+      -emailService: EmailService
+      -groupRepo: GroupRepository
+      +generateSuggestions(userId: int, groupId: int, constraints: dict) MeetingPoll
+      +resetActivePoll(userId: int, groupId: int) None
+      +castVote(userId: int, pollId: int, suggestionId: int, preference: str) None
+      +getPollStatus(userId: int, pollId: int) dict
+      +confirmFinalTime(userId: int, groupId: int, suggestionId: int) TimeSlot
+    }
+
+    class MeetingRetrievalService {
+      -meetingRepo: ScheduledMeetingRepository
+      -userRepo: UserRepository
+      -exporter: IcsExporter
+      -emailService: EmailService
+      +getUserMeetings(userId: int) list[TimeSlot]
+      +shareUserMeetings(userId: int, meetingId: int, recipientEmail: str) None
+      +exportMeetingsToIcs(meetingId: int) bytes
+      +setMeetingReminder(userId: int, meetingId: int, remindAt: datetime) None
+      +processDueReminders(now: datetime) int
+    }
+
+    %% --- Interface Implementations ---
+    Database <|.. DuckDBDatabase : implements
+
+    UserRepository <|.. SqlUserRepository : implements
+
+    GroupRepository <|.. SqlGroupRepository : implements
+    GroupRosterRepository <|.. SqlGroupRepository : implements
+    GroupInvitationRepository <|.. SqlGroupRepository : implements
+
+    MeetingPollRepository <|.. SqlSchedulingRepository : implements
+    ScheduledMeetingRepository <|.. SqlSchedulingRepository : implements
+
+    %% --- SQL Architecture Connections ---
+    SqlUserRepository ..> Database : uses
+    SqlGroupRepository ..> Database : uses
+    SqlSchedulingRepository ..> Database : uses
+
+    %% --- Database Classes ---
+    class Database {
+      <<interface>>
+      +executeCommand(command: str, params: list | dict | None) int
+      +fetchOne(query: str, params: list | dict | None) dict[str, object] | None
+      +fetchAll(query: str, params: list | dict | None) list[dict[str, object]]
+      +beginTransaction() None
+      +commit() None
+      +rollback() None
+      +close() None
+    }
+
+    class DuckDBDatabase {
+      -connectionPath: str
+      -connection: DuckDBPyConnection
+    }
+
+    %% --- Repository and Pure Abstraction Classes ---
+    class UserRepository {
+      <<interface>>
+      +findUserById(userId: int) User | None
+      +findUserByEmail(email: str) User | None
+      +saveUser(user: User) None
+      +deleteUser(id: int) None
+      +findUserProfileByUserId(userId: int) UserProfile | None
+      +saveUserProfile(profile: UserProfile) None
+    }
+
+    class GroupRepository {
+      <<interface>>
+      +findGroupById(id: int) Group | None
+      +findAllGroupsByUserId(userId: int) list[Group]
+      +findFileById(fileId: int) GroupFile | None
+      +saveGroup(group: Group) None
+      +deleteGroup(id: int) None
+    }
+
+    class GroupRosterRepository {
+      <<interface>>
+      +findMembersByGroupId(groupId: int) list[User]
+      +addMemberToRoster(groupId: int, userId: int) None
+      +removeMemberFromRoster(groupId: int, userId: int) None
+    }
+
+    class GroupInvitationRepository {
+      <<interface>>
+      +findInvitationByToken(token: str) Invitation | None
+      +findAllActiveInvitationsByGroup(groupId: int) list[Invitation]
+      +saveInvitation(invite: Invitation) None
+    }
+
+    class MeetingPollRepository {
+      <<interface>>
+      +findActivePollByGroupId(groupId: int) MeetingPoll | None
+      +savePoll(poll: MeetingPoll) None
+      +deletePoll(poll: MeetingPoll) None
+    }
+
+    class ScheduledMeetingRepository {
+      <<interface>>
+      +findAllMeetingsByUserId(userId: int) list[TimeSlot]
+      +findMeetingById(slotId: int) TimeSlot | None
+      +saveScheduledMeeting(groupId: int, slot: TimeSlot) None
+      +saveConflictReport(meetingId: int, userId: int, reason: str) None
+      +saveReminder(meetingId: int, userId: int, remindAt: datetime) None
+      +deleteSlot(slotId: int) None
+      +findDueReminders(now: datetime) list[dict]
+      +markReminderSent(reminderId: int) None
+    }
+
+    %% --- SQL Translation Layer ---
+    class SqlUserRepository {
+      -db: Database
+    }
+
+    class SqlGroupRepository {
+      -db: Database
+    }
+
+    class SqlSchedulingRepository {
+      -db: Database
     }

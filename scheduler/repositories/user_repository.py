@@ -21,7 +21,7 @@ class UserRepository:
     save inserts when userId is missing and updates the same columns when
     it is present. This class does not hash passwords or open sessions.
     """
-    _COLUMNS = "userId, email, passwordHash, firstName, lastName, allowEmailReminders"
+    _COLUMNS = "userId, email, passwordHash, firstName, lastName, allowEmailReminders, description"
 
     def __init__(self, db: Database):
         self._db = db
@@ -29,24 +29,31 @@ class UserRepository:
     def findByEmail(self, email: str) -> Optional[User]:
         """Return the user with this email, ignoring case, or None."""
         row = self._db.sql(f"SELECT {self._COLUMNS} FROM users WHERE lower(email) = lower(?)", [email]).fetchone()
-        return User(*row[:5], bool(row[5])) if row else None
+        return User(*row[:5], bool(row[5]), row[6]) if row else None
 
     def findById(self, userId: int) -> Optional[User]:
         row = self._db.sql(f"SELECT {self._COLUMNS} FROM users WHERE userId = ?", [userId]).fetchone()
-        return User(*row[:5], bool(row[5])) if row else None
+        return User(*row[:5], bool(row[5]), row[6]) if row else None
 
     def save(self, user: User) -> int:
         """Insert or update the user and return the user id."""
-        values = [user.email, user.passwordHash, user.firstName, user.lastName, user.allowEmailReminders]
+        values = [
+            user.email,
+            user.passwordHash,
+            user.firstName,
+            user.lastName,
+            user.allowEmailReminders,
+            user.description,
+        ]
         if user.userId is None:
             return self._db.sql(
-                "INSERT INTO users (email, passwordHash, firstName, lastName, allowEmailReminders) "
-                "VALUES (?, ?, ?, ?, ?) RETURNING userId",
+                "INSERT INTO users (email, passwordHash, firstName, lastName, allowEmailReminders, description) "
+                "VALUES (?, ?, ?, ?, ?, ?) RETURNING userId",
                 values,
             ).fetchone()[0]
         self._db.sql(
             "UPDATE users SET email = ?, passwordHash = ?, firstName = ?, lastName = ?, "
-            "allowEmailReminders = ? WHERE userId = ?",
+            "allowEmailReminders = ?, description = ? WHERE userId = ?",
             values + [user.userId],
         )
         return user.userId

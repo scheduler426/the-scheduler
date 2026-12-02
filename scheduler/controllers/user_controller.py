@@ -112,7 +112,8 @@ class UserController:
     def _updateProfile(self, request: dict) -> None:
         session = self._authService.requireSession(request.get("token"))
         email, firstName, lastName = self._required(request, "email", "firstName", "lastName")
-        self._userService.updateProfileData(session.userId, email, firstName, lastName)
+        description = request.get("description", "")
+        self._userService.updateProfileData(session.userId, email, firstName, lastName, description)
 
     def _deleteAccount(self, request: dict) -> None:
         session = self._authService.requireSession(request.get("token"))
@@ -136,4 +137,5 @@ class UserController:
             "firstName": user.firstName,
             "lastName": user.lastName,
             "allowEmailReminders": user.allowEmailReminders,
+            "description": user.description,
         }

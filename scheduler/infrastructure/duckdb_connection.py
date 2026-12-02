@@ -38,7 +38,8 @@ class DuckDBConnection(Database):
             passwordHash VARCHAR NOT NULL,
             firstName VARCHAR NOT NULL,
             lastName VARCHAR NOT NULL,
-            allowEmailReminders BOOLEAN NOT NULL DEFAULT TRUE
+            allowEmailReminders BOOLEAN NOT NULL DEFAULT TRUE,
+            description VARCHAR NOT NULL DEFAULT ''
         )
         """,
         """
@@ -170,3 +171,5 @@ class DuckDBConnection(Database):
     def _initializeSchema(self) -> None:
         for statement in self._SCHEMA:
             self.sql(statement)
+        # users existed before description was added; add it for files created by an older version.
+        self.sql("ALTER TABLE users ADD COLUMN IF NOT EXISTS description VARCHAR DEFAULT ''")
