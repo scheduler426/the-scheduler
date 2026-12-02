@@ -1,0 +1,247 @@
+3.1.1 Create user account
+•	Description – The application will allow a user to create an account using a unique email and password that meets system complexity rules.
+•	Actor(s) – User
+•	Trigger – User selects the “Create account” option after entering their details
+•	Conditions
+•	Pre – The program is running and there is not currently an account registered with the provided email.
+•	Post – The account is created successfully and a confirmation email is sent to the user email address.
+
+3.1.2 Log in
+•	Description – The application will allow a user to input their email and password to log in and use the application
+•	Actor(s) – User
+•	Trigger – User selects the “Log In” option
+•	Conditions
+•	Pre – The user must have an account. 
+•	Post – The user has access to their profile.
+
+3.1.3 Log out
+•	Description – The application will allow a user to log out of their account.
+•	Actor(s) – User
+•	Trigger – User selects the “Log out” option.
+•	Conditions
+•	Pre – The user must be actively logged into the application.
+•	Post – The user's session is terminated.
+
+3.1.4 Update profile information
+•	Description – A user will have the option to edit their profile information (e.g., First Name, Last Name, user-defined description, and password).
+•	Actor(s) – User
+•	Trigger – User selects the “Edit my profile information” option in the profile configuration dashboard and opts to “Save changes”.
+•	Conditions
+•	Pre – The user is logged in.
+•	Post – Information entered by the user is saved to their profile.
+
+3.1.5 Recover password
+•	Description – The user can request a password reset via email if they cannot remember their login credentials.
+•	Actor(s) – User
+•	Trigger – User selects the “Forgot Password” option and provides a registered email address. 
+•	Conditions
+•	Pre – The user has an account in the system.
+•	Post – The user receives a token via email to set a new password.
+
+3.1.6 Delete account 
+•	Description – A user can permanently close their account, which removes their profile information from the application and retracts memberships from all groups.
+•	Actor(s) – User
+•	Trigger – User selects the "Delete account" option and confirms this choice by entering their password after the warning prompt. 
+•	Conditions
+•	Pre – The user must be logged into the account.
+•	Post – The user's account is permanently deleted from the system, and they can no longer log in using this account.
+
+3.1.7 Create group
+•	Description – A user can start a new group by entering a group name and a brief description. 
+•	Actor(s) – User
+•	Trigger – User selects on “Create Group” option
+•	Conditions
+•	Pre – The user must be logged into the application.
+•	Post – A new group is created.
+
+3.1.8 Invite another user to join group 
+•	Description – A user who is a member of a group can invite others to become a member of their group by entering their email addresses. The application then automatically sends invitation emails requesting target users to join the group. 
+•	Actor(s) – User
+•	Trigger – Group member selects the “Invite User via Email” option and inputs an email address of a user they wish to join their group
+•	Conditions
+•	Pre – The user that wishes to send out an invitation has access to the group. 
+•	Post – Prospective user receives an email with a request to join the group.
+
+3.1.9 Join group via invite
+•	Description – An invited user can enter the invitation token from their email into the application to join a group. If a user does not already have an account, they are prompted to create an account prior to entering the invitation token to join the group.
+•	Actor(s) – User
+•	Trigger – User enters the token provided in their “Invitation to join a group” email.
+•	Conditions
+•	Pre – An invite must have been sent to the user.
+•	Post – The user is added to the group roster as a member and gains group access.
+
+3.1.10 Retrieve my groups 
+•	Description – A user can retrieve a list of all the groups they are a part of.
+•	Actor(s) – User
+•	Trigger – User selects “Retrieve My Groups” option
+•	Conditions
+•	Pre – The user must be logged into the application.
+•	Post – A list of the user’s groups will be displayed.
+
+3.1.11 Leave group
+•	Description – A user can choose to leave a group of which they are a member, giving up their access to that group.
+•	Actor(s) – User 
+•	Trigger – Group member chooses the "Leave group" option from the Group Management Menu. 
+•	Conditions
+•	Pre – The user must be authenticated, currently on a group roster as a member, and the target group must be selected.
+•	Post – The user is removed from the group member list, loses access to the group, and the group roster is updated.
+
+3.1.12 Edit group details
+•	Description – The user who is a member of a group can modify the existing name and description text of that group.
+•	Actor(s) – User
+•	Trigger – User selects the “Edit active group details” option from the Group Management Menu while the target group is selected.
+•	Conditions
+•	Pre – The user has access to the group. 
+•	Post – The changes made to the group's name and/or description are applied and saved.
+
+3.1.13 Remove members from group
+•	Description – A user who is a group ember can unilaterally remove a member from the group.
+•	Actor(s) – User
+•	Trigger – User selects the “Remove Member from Group” option for a user other than themselves on the group roster.
+•	Conditions
+•	Pre – The user must have access to the group to remove a user from the group.
+•	Post – The target user is removed from the group roster.
+
+3.1.14 Delete group
+•	Description – A user who is a group member can permanently delete the entire group, automatically dismissing all members and clearing group data.
+•	Actor(s) – User
+•	Trigger – User clicks the ‘Delete group’ option and confirms the deletion after a warning prompt.
+•	Conditions
+•	Pre – The user must have access to the group.
+•	Post – The group will be removed from the application.
+
+3.1.15 Upload external .ics calendar to user account
+•	Description – A user can upload external .ics calendar files into their account.
+•	Actor(s) – User 
+•	Trigger – User selects the "Import External .ics Calendar" option in the “Profile & Availability Menu” and uploads an .ics calendar file. 
+•	Conditions
+•	Pre – The user must be logged into the application.
+•	Post – The uploaded availability schedule is stored in the user account database. 
+
+3.1.16 Retrieve availability schedule
+•	Description – A user can retrieve and review their availability schedule. 
+•	Actor(s) – User 
+•	Trigger – User navigates to the "View Availability Schedule" from the “Profile & Availability Menu.” 
+•	Conditions
+•	Pre – The user must be logged in. 
+•	Post – The user's weekly availability schedule is fetched and displayed. 
+
+3.1.17 Update availability schedule
+•	Description – A user can manually edit or clear their availability schedule. 
+•	Actor(s) – User 
+•	Trigger – User selects “Edit availability schedule” or “Clear availability schedule” while within the “Profile & Availability Menu.” 
+•	Conditions
+•	Pre – The user must be logged into the application.
+•	Post – The updated availability schedule is saved in the application. 
+
+3.1.18 Generate meeting suggestions
+•	Description – A user who is a group member can define parameters (time range, cadence, meeting length) and prompt the system to analyze member availability to generate top meeting time suggestions. Suitable meeting time slots are calculated based on overlapping member availability. 
+•	Actor(s) – User
+•	Trigger – A user who is a group member chooses the "Generate meeting suggestions" option from the “Scheduling & Meetings Menu” 
+•	Conditions
+•	Pre – The user must have access to the group.
+•	Post – Meeting suggestions are generated and automatically made available to the users in the group.
+
+3.1.19 Vote on meeting suggestions
+•	Description – A user who is a member of a group can assign a preference to proposed meeting times, once these are available. The user can select one of the three options for each time slot: “Yes,” “If need be,” and “Can’t make it.” 
+•	Actor(s) – User
+•	Trigger – User selects the "Vote on Meeting Suggestion" option in the “Scheduling & Meetings Menu”
+•	Conditions
+•	Pre – The user must have a meeting poll for the group.
+•	Post – The group member’s voting preferences are recorded in the system.
+
+3.1.20 Retrieve current status of meeting suggestion vote
+•	Description – A user who is a group member can fetch a list of user members in the group who have not yet voted for an active meeting suggestion with an option to send an email reminder to those users.
+•	Actor(s) – User
+•	Trigger – User selects “Retrieve Poll Vote Status” for the group
+•	Conditions
+•	Pre – A poll must currently be active.
+•	Post – The system has fetched and displayed a list of group members who have not yet voted for an active meeting suggestion.
+
+3.1.21 Reset Meeting Suggestions
+•	Description – A user who is a group member can clear out all current suggestions and active poll tallies to start fresh with new parameters.
+•	Actor(s) – User
+•	Trigger – User selects the "Reset Meeting Suggestions / Poll" option
+•	Conditions
+•	Pre – The poll or meeting suggestion list must exist.
+•	Post – All active voting data and suggestions are removed.
+
+3.1.22 Finalize Meeting Time
+•	Description – A user who is a group member confirms the best meeting time suggested by the application based on the results of the vote.
+•	Actor(s) – User
+•	Trigger – User selects “Finalize Meeting Time” from the “Scheduling & Meetings” menu
+•	Conditions
+•	Pre – The user has access to the group. A suitable time suggestion for the group is available following a poll.
+•	Post – Users who are members are notified of the confirmed meeting time. 
+
+3.1.23 Retrieve your scheduled meetings
+•	Description – A user retrieves a list of all currently active meetings from groups in which they appear on the group roster.
+•	Actor(s) – User 
+•	Trigger – User selects "Retrieve My Groups" from the “Group Management” menu. 
+•	Conditions
+•	Pre – The target meeting time must be finalized.
+•	Post – A current list of the user's scheduled meetings is fetched and displayed. 
+
+3.1.24 Export meeting time in .ics format 
+•	Description – The user can download the finalized group meeting as a standard .ics file to add to external calendar applications.
+•	Actor(s) – User
+•	Trigger – User selects the “Export Meeting to .ics” option in the “My Scheduled Meetings” section of the “Scheduling & Meetings” menu
+•	Conditions
+•	Pre – The target meeting time must be finalized.
+•	Post – An .ics file is exported to the user's device. 
+
+3.1.25 Notify group of scheduling conflict
+•	Description – A user who is a member of a group can send a manual alert to that group if a schedule change prevents them from making it to a finalized meeting time.
+•	Actor(s) – User
+•	Trigger – User selects the "Report Scheduling Conflict" for a finalized meeting
+•	Conditions
+•	Pre – A finalized meeting must be active.
+•	Post – A conflict notification email is sent out to group members.
+
+3.1.26 Send email notification to group members
+•	Description – A user who is a group member can manually dispatch email reminders to any number of members on the group roster. This can be used to remind users about an active meeting poll (3.1.21) or an upcoming meeting, request user availability verification (3.1.18), ect.
+•	Actor(s) – User 
+•	Trigger – User selects the "Send Email Reminder" in “Group Management” menu
+•	Conditions
+•	Pre – The user has access to the group.
+•	Post – An email is sent to the intended users.
+
+3.1.27 Cancel Meeting
+•	Description – A user can cancel a scheduled meeting within a group they belong to.
+•	Actor(s) – User 
+•	Trigger – User selects the "Cancel Meeting” option and confirms the cancellation.
+•	Conditions
+•	Pre – The meeting must be currently active and finalized on the schedule.
+•	Post – The meeting is marked as cancelled, and the other group members are notified of the cancellation.
+
+3.1.28 Decline Invitation to Group
+•	Description – A user who receives a group invitation can decline the invitation.
+•	Actor(s) – User 
+•	Trigger – User selects "Decline Group Invitation” from the “Manage Group Members & Invites” section in the “Group Management” menu
+•	Conditions
+•	Pre – The user must have received an invitation to join a group.
+•	Post – The invitation is declined, and the user is not added to the group.
+
+3.1.29 Set Reminder for Meeting
+•	Description – A user can set a reminder for a scheduled meeting to receive a notification before the meeting takes place.
+•	Actor(s) – User
+•	Trigger – User selects "Set Meeting Reminder” from the “My Scheduled Meetings” section of the “Scheduling & Meetings” menu for a scheduled meeting and specifies a reminder time
+•	Conditions
+•	Pre – The meeting must be active and finalized.
+•	Post – A reminder is saved for the meeting, and a notification is scheduled for the specified time.
+
+3.1.30 Share My Meetings
+•	Description – A user can share their meeting schedule with another person by sending an email containing their meeting schedule as an attached .ics file.
+•	Actor(s) – User 
+•	Trigger – User selects meetings to share via the "Share Meeting” option in the “My Scheduled Meetings” section of the “Scheduling & Meetings” menu and enters the recipients’ email address
+•	Conditions
+•	Pre – The user must have an existing meeting schedule containing at least one active meeting, along with access to the group containing the meeting.
+•	Post – An email containing the meeting as an .ics file is sent to the specified recipient.
+
+3.1.31 Upload File to a Group
+•	Description – A user can attach a text file (.txt, .pdf, .docx) to a group.
+•	Actor(s) – User 
+•	Trigger – User selects the "Upload File” option for a group and uploads a supported file.
+•	Conditions
+•	Pre – The user must have access to the group. 
+•	Post – The uploaded file can be accessed by any user within the group.
