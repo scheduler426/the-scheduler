@@ -103,8 +103,7 @@ class AuthMenu(BaseMenu):
         if has_account == 2:
             self._handle_register_flow()
         if has_account in (1, 2):
-            self.io.print_output("")
-            self.io.print_output("=== Sign In to Scheduler ===")
+            self.io.print_output("\n=== Sign In to Scheduler ===")
             self._handle_login_flow()
             if self.session_state.is_authenticated():
                 self.io.print_output("")
