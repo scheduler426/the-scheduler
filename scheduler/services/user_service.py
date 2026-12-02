@@ -166,6 +166,12 @@ class UserService:
             raise ValueError("Email is already in use by another account")
         return email
 
+    def verifyPassword(self, userId: int, currentPassword: str) -> None:
+        """Verify the user's password. Raises PermissionError if incorrect."""
+        user = self._requireUser(userId)
+        if not self._hasher.verify(currentPassword, user.passwordHash):
+            raise PermissionError("Password is incorrect")
+
     def _ensureNewEmail(self, email: str) -> None:
         if self._userRepo.findByEmail(email) is not None:
             raise ValueError("An account with this email already exists")
