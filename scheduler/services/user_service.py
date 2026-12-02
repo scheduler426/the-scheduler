@@ -70,15 +70,23 @@ class UserService:
             raise MailDeliveryError(f"Account {userId} was created but the confirmation email was not sent") from error
         return user
 
-    def updateProfileData(self, userId: int, email: str, firstName: str, lastName: str) -> None:
-        """Change the user's email and name. Raises when that email belongs to someone else."""
+    def updateProfileData(self, userId: int, email: str, firstName: str, lastName: str, description: str = "") -> None:
+        """Change the user's email, name, and bio. Raises when that email belongs to someone else."""
         user = self._requireUser(userId)
         email = self._normalizeEmail(email)
         owner = self._userRepo.findByEmail(email)
         if owner is not None and owner.userId != userId:
             raise ValueError("Email is already in use by another account")
         self._userRepo.save(
-            User(userId, email, user.passwordHash, firstName.strip(), lastName.strip(), user.allowEmailReminders)
+            User(
+                userId,
+                email,
+                user.passwordHash,
+                firstName.strip(),
+                lastName.strip(),
+                user.allowEmailReminders,
+                description.strip(),
+            )
         )
 
     def changePassword(self, userId: int, currentPassword: str, newPassword: str) -> None:
@@ -88,7 +96,15 @@ class UserService:
             raise PermissionError("Password is incorrect")
         self._validatePassword(newPassword)
         self._userRepo.save(
-            User(userId, user.email, self._hasher.hash(newPassword), user.firstName, user.lastName, user.allowEmailReminders)
+            User(
+                userId,
+                user.email,
+                self._hasher.hash(newPassword),
+                user.firstName,
+                user.lastName,
+                user.allowEmailReminders,
+                user.description,
+            )
         )
 
     def getUserById(self, userId: int) -> User:
