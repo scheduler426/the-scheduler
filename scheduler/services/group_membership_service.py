@@ -11,6 +11,7 @@ from __future__ import annotations
 import secrets
 from datetime import datetime, timedelta
 
+from scheduler.domain.field_rules import normalizeInviteEmail
 from scheduler.domain.invitation import Invitation
 from scheduler.domain.user import User
 from scheduler.infrastructure.email_service import EmailService, MailDeliveryError
@@ -60,14 +61,10 @@ class GroupMembershipService:
             groupId,
             inviterUserId,
             secrets.token_urlsafe(32),
-            email.strip().lower(),
+            normalizeInviteEmail(email),
             Invitation.PENDING,
             datetime.now() + self._inviteValidity,
         )
-
-        local, _, domain = invitation.inviteeEmail.partition("@")
-        if not local or domain != "ilstu.edu":
-            raise ValueError("Invitations must go to an @ilstu.edu address")
         self._inviteRepo.save(invitation)
 
         group = self._groupRepo.findById(groupId)

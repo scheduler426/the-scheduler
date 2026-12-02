@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
+from scheduler.domain.field_rules import requireEndAfterStart
+
 
 class TimeSlot:
     """A start, an end, and a cadence of once, daily, or weekly.
@@ -24,8 +26,7 @@ class TimeSlot:
     _REFERENCE = datetime(2000, 1, 3)
 
     def __init__(self, startTime: datetime, endTime: datetime, cadence: str = ONCE):
-        if endTime <= startTime:
-            raise ValueError("endTime must be after startTime")
+        requireEndAfterStart(startTime, endTime)
         if cadence != self.ONCE and cadence not in self._PERIODS:
             raise ValueError(f"Unsupported cadence: {cadence}")
         if cadence in self._PERIODS and endTime - startTime > self._PERIODS[cadence]:

@@ -7,6 +7,7 @@ from scheduler.cli.base_menu import BaseMenu
 from scheduler.cli.console_io import ConsoleIO
 from scheduler.cli.results import show_result
 from scheduler.cli.session_state import SessionState
+from scheduler.domain.field_rules import normalizeInviteEmail, requireGroupFileExtension, requireGroupFileSize
 from scheduler.controllers.group_controller import GroupController
 from scheduler.controllers.group_file_controller import GroupFileController
 from scheduler.controllers.membership_controller import MembershipController
@@ -89,14 +90,15 @@ class GroupMenu(BaseMenu):
         if group_id is None:
             return
         show_result(self.io, self.membership_controller.handleGetGroupMembers({"token": token, "groupId": group_id}))
-        raw_ids = self.io.prompt_string("Target User IDs (comma-separated, or press Enter to cancel)")
-        if not raw_ids:
-            self.io.print_output("Email reminder cancelled.")
-            return
-        target_ids = [int(part.strip()) for part in raw_ids.split(",") if part.strip().isdigit()]
-        if not target_ids:
+        while True:
+            raw_ids = self.io.prompt_string("Target User IDs (comma-separated, or press Enter to cancel)")
+            if not raw_ids:
+                self.io.print_output("Email reminder cancelled.")
+                return
+            target_ids = [int(part.strip()) for part in raw_ids.split(",") if part.strip().isdigit()]
+            if target_ids:
+                break
             self.io.print_output("No valid user ids.")
-            return
         message = self.io.prompt_string("Reminder Message (or press Enter to cancel)")
         if not message:
             self.io.print_output("Email reminder cancelled.")
@@ -159,7 +161,11 @@ class GroupMenu(BaseMenu):
             ]
         )
         if choice == 1:
-            email = self.io.prompt_string("Invitee Email (or press Enter to cancel)")
+            email = self.io.prompt_until_valid(
+                "Invitee Email (or press Enter to cancel)",
+                normalizeInviteEmail,
+                allow_empty=True,
+            )
             if not email:
                 self.io.print_output("Invitation cancelled.")
                 return
@@ -261,8 +267,18 @@ class GroupMenu(BaseMenu):
                     continue
                 path = Path(path_text)
                 try:
+                    requireGroupFileExtension(path.name)
+                except ValueError as error:
+                    self.io.print_output(str(error))
+                    continue
+                try:
                     file_bytes = path.read_bytes()
                 except OSError as error:
+                    self.io.print_output(str(error))
+                    continue
+                try:
+                    requireGroupFileSize(len(file_bytes))
+                except ValueError as error:
                     self.io.print_output(str(error))
                     continue
                 show_result(

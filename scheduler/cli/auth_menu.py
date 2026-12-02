@@ -4,6 +4,7 @@ from scheduler.cli.base_menu import BaseMenu
 from scheduler.cli.console_io import ConsoleIO
 from scheduler.cli.results import show_result
 from scheduler.cli.session_state import SessionState
+from scheduler.domain.field_rules import normalizeIlstuEmail, requirePassword, requirePersonName
 from scheduler.controllers.auth_controller import AuthController
 from scheduler.controllers.membership_controller import MembershipController
 from scheduler.controllers.password_recovery_controller import PasswordRecoveryController
@@ -51,7 +52,7 @@ class AuthMenu(BaseMenu):
                 raise SystemExit(0)
 
     def _handle_login_flow(self) -> None:
-        email = self.io.prompt_string("Email")
+        email = self.io.prompt_until_valid("Email", normalizeIlstuEmail)
         password = self.io.prompt_password("Password")
         result = self.auth_controller.handleLogin({"email": email, "password": password})
         if result.status != "ok" or not result.data:
@@ -61,10 +62,10 @@ class AuthMenu(BaseMenu):
         self.io.print_output("Login successful!")
 
     def _handle_register_flow(self) -> None:
-        email = self.io.prompt_string("Email")
-        password = self.io.prompt_password("Password")
-        first_name = self.io.prompt_string("First Name")
-        last_name = self.io.prompt_string("Last Name")
+        email = self.io.prompt_until_valid("Email", self.user_controller.checkRegistrationEmail)
+        password = self.io.prompt_until_valid("Password", requirePassword, secret=True)
+        first_name = self.io.prompt_until_valid("First Name", lambda name: requirePersonName(name, "First name"))
+        last_name = self.io.prompt_until_valid("Last Name", lambda name: requirePersonName(name, "Last name"))
         show_result(
             self.io,
             self.user_controller.handleRegisterUser(
@@ -76,16 +77,25 @@ class AuthMenu(BaseMenu):
     def _handle_recovery_flow(self) -> None:
         choice = self.io.prompt_choice(["Request Reset Link", "Complete Reset with Token", "Back"])
         if choice == 1:
+            # An unknown address and a bad one look the same, so this prompt does not check the email.
             email = self.io.prompt_string("Registered Email")
             show_result(self.io, self.recovery_controller.handleForgotPassword({"email": email}))
         elif choice == 2:
-            reset_token = self.io.prompt_string("Reset Token")
-            new_password = self.io.prompt_password("New Password")
+            try:
+                reset_token = self.io.prompt_until_valid("Reset Token", self._accept_reset_token)
+            except LookupError as error:
+                self.io.print_output(str(error))
+                return
+            new_password = self.io.prompt_until_valid("New Password", requirePassword, secret=True)
             show_result(
                 self.io,
                 self.recovery_controller.handleResetPassword({"token": reset_token, "newPassword": new_password}),
                 "Password updated.",
             )
+
+    def _accept_reset_token(self, token: str) -> str:
+        self.recovery_controller.checkResetToken(token)
+        return token
 
     def _handle_invite_token_flow(self) -> None:
         self.io.print_output("Please log in or register an account before redeeming an invite token.")
