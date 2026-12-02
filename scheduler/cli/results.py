@@ -5,8 +5,19 @@ from __future__ import annotations
 from scheduler.controllers.response import Response
 
 
+class SessionExpiredError(Exception):
+    """Raised when a controller response indicates an expired or invalid session."""
+    ...
+
+
 def show_result(io, response: Response, success: str = "Done.") -> bool:
-    """Print a handler result. Return True when the status is ok."""
+    """Print a handler result. Raise SessionExpiredError if the session expired.
+
+    Return True when the status is ok, False for other errors.
+    """
+    if response.status == Response.UNAUTHENTICATED:
+        io.print_output("Your session has expired. Please log in again.")
+        raise SessionExpiredError()
     if response.status != Response.OK:
         io.print_output(response.message or response.status)
         return False
