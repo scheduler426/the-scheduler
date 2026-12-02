@@ -60,6 +60,39 @@ def test_promptAcceptsCadenceWithoutAskingAgain(monkeypatch, capsys):
     assert "cadence must be once, daily, or weekly" in capsys.readouterr().out
 
 
+def test_promptOptionalEmailCancelsOnBlankInput(monkeypatch, capsys):
+    script_input(monkeypatch, [""])
+    assert ConsoleIO().prompt_optional_email("Email", normalizeIlstuEmail) is None
+
+
+def test_promptOptionalEmailRetriesInvalidFormatThenCancels(monkeypatch, capsys):
+    script_input(monkeypatch, ["not-an-email", ""])
+    assert ConsoleIO().prompt_optional_email("Email", normalizeIlstuEmail) is None
+    assert "valid email address" in capsys.readouterr().out
+
+
+def test_promptOptionalEmailAcceptsValidInput(monkeypatch):
+    script_input(monkeypatch, ["Ada@ILSTU.edu"])
+    assert ConsoleIO().prompt_optional_email("Email", normalizeIlstuEmail) == "ada@ilstu.edu"
+
+
+def test_loginCancelsWhenEmailLeftBlank(monkeypatch, capsys):
+    script_input(monkeypatch, [""])
+    AuthMenu(ConsoleIO(), SessionState(), None, None, None, None)._handle_login_flow()
+    assert "Login cancelled." in capsys.readouterr().out
+
+
+def test_registerCancelsWhenEmailLeftBlank(monkeypatch, capsys):
+    script_input(monkeypatch, [""])
+
+    class Users:
+        def checkRegistrationEmail(self, email):
+            raise AssertionError("validate should not run on blank input")
+
+    AuthMenu(ConsoleIO(), SessionState(), None, Users(), None, None)._handle_register_flow()
+    assert "Account creation cancelled." in capsys.readouterr().out
+
+
 def test_registerRetriesEachFieldBeforeSubmitting(monkeypatch, capsys):
     script_input(
         monkeypatch,
