@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from scheduler.domain.field_rules import requireDeliverableEmail
 from scheduler.domain.notification import Notification
 from scheduler.domain.scheduled_meeting import ScheduledMeeting
 from scheduler.infrastructure.email_service import EmailService, MailDeliveryError
@@ -104,9 +105,7 @@ class MeetingRetrievalService:
     def _sendMeetings(self, recipientEmail: str, meetings: list[ScheduledMeeting], body: str) -> None:
         if self._emailService is None or self._icsExporter is None:
             raise RuntimeError("EmailService and IcsExporter are required to share meetings")
-        local, at, domain = (recipientEmail or "").partition("@")
-        if not local or not at or "." not in domain:
-            raise ValueError("A valid email address is required")
+        requireDeliverableEmail(recipientEmail)
         self._emailService.sendEmailWithAttachment(
             recipientEmail,
             "Shared meeting schedule",

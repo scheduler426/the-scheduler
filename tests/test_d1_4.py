@@ -33,7 +33,7 @@ def setup():
 
 
 def printedToken(output: str) -> str:
-    return re.search(r"reset your scheduler password: (\S+)", output).group(1)
+    return re.search(r"Your reset code is (\S+)", output).group(1)
 
 
 def test_buildApplicationCreatesRecoveryService():
@@ -81,6 +81,13 @@ def test_loginTokenIsRejected(setup):
     loginToken = SessionManager(TokenProvider(SECRET)).createSession(1).token
     with pytest.raises(ValueError, match="Invalid or expired token"):
         service.completePasswordReset(loginToken, "newpass1")
+
+
+def test_assertResetTokenRejectsBeforeThePasswordIsChecked(setup):
+    service, _, tokenProvider, _, userId = setup
+    with pytest.raises(ValueError, match="Invalid or expired token"):
+        service.assertResetToken("garbage")
+    service.assertResetToken(tokenProvider.generateToken(f"reset:{userId}"))
 
 
 def test_garbageTokenIsRejected(setup):

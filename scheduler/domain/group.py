@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Optional
 
+from scheduler.domain.field_rules import requireGroupName
+
 
 class Group:
     """Identity of one group.
@@ -17,10 +19,8 @@ class Group:
     saves the row and adds the creator to the roster as a separate step.
     """
     def __init__(self, groupId: Optional[int], groupName: str, description: str = ""):
-        if not groupName or not groupName.strip():
-            raise ValueError("groupName is required")
         self._groupId = groupId
-        self._groupName = groupName.strip()
+        self._groupName = requireGroupName(groupName)
         self._description = description or ""
 
     @property

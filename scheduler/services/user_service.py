@@ -15,6 +15,7 @@ from typing import Iterable
 from scheduler.domain.availability_schedule import AvailabilitySchedule
 from scheduler.domain.calendar_parser import CalendarParser
 from scheduler.domain.external_calendar_file import ExternalCalendarFile
+from scheduler.domain.field_rules import normalizeIlstuEmail, requirePassword, requirePersonName
 from scheduler.domain.time_slot import TimeSlot
 from scheduler.domain.user import User
 from scheduler.infrastructure.auth_email_template_factory import AuthEmailTemplateFactory
@@ -52,12 +53,11 @@ class UserService:
 
         If the confirmation cannot be sent, the account is kept and MailDeliveryError is raised.
         """
-        email = self._normalizeEmail(email)
-        if not firstName.strip() or not lastName.strip():
-            raise ValueError("First and last name are required")
-        if self._userRepo.findByEmail(email) is not None:
-            raise ValueError("An account with this email already exists")
-        self._validatePassword(password)
+        email = normalizeIlstuEmail(email)
+        firstName = requirePersonName(firstName, "First name")
+        lastName = requirePersonName(lastName, "Last name")
+        self._ensureNewEmail(email)
+        requirePassword(password)
         userId = self._userRepo.save(User(None, email, self._hasher.hash(password), firstName.strip(), lastName.strip()))
         user = self._requireUser(userId)
         try:
@@ -73,10 +73,7 @@ class UserService:
     def updateProfileData(self, userId: int, email: str, firstName: str, lastName: str, description: str = "") -> None:
         """Change the user's email, name, and bio. Raises when that email belongs to someone else."""
         user = self._requireUser(userId)
-        email = self._normalizeEmail(email)
-        owner = self._userRepo.findByEmail(email)
-        if owner is not None and owner.userId != userId:
-            raise ValueError("Email is already in use by another account")
+        email = self.prepareProfileEmail(userId, email)
         self._userRepo.save(
             User(
                 userId,
@@ -94,7 +91,7 @@ class UserService:
         user = self._requireUser(userId)
         if not self._hasher.verify(currentPassword, user.passwordHash):
             raise PermissionError("Password is incorrect")
-        self._validatePassword(newPassword)
+        requirePassword(newPassword)
         self._userRepo.save(
             User(
                 userId,
@@ -148,24 +145,33 @@ class UserService:
             raise PermissionError("Password is incorrect")
         self._userRepo.delete(userId)
 
+    def prepareRegistrationEmail(self, email: str) -> str:
+        """Return the stored form of a new account email.
+
+        Rejects a malformed address and one that already has an account.
+        registerUser checks again when the account is saved.
+        """
+        email = normalizeIlstuEmail(email)
+        self._ensureNewEmail(email)
+        return email
+
+    def prepareProfileEmail(self, userId: int, email: str) -> str:
+        """Return the stored form of a profile email.
+
+        The address may already belong to userId. Another account's address is rejected.
+        """
+        email = normalizeIlstuEmail(email)
+        owner = self._userRepo.findByEmail(email)
+        if owner is not None and owner.userId != userId:
+            raise ValueError("Email is already in use by another account")
+        return email
+
+    def _ensureNewEmail(self, email: str) -> None:
+        if self._userRepo.findByEmail(email) is not None:
+            raise ValueError("An account with this email already exists")
+
     def _requireUser(self, userId: int) -> User:
         user = self._userRepo.findById(userId)
         if user is None:
             raise LookupError("User not found")
         return user
-
-    @staticmethod
-    def _validatePassword(password: str) -> None:
-        password = password or ""
-        if len(password) < 8 or not any(c.isalpha() for c in password) or not any(c.isdigit() for c in password):
-            raise ValueError("Password must be at least 8 characters and include a letter and a digit")
-
-    @staticmethod
-    def _normalizeEmail(email: str) -> str:
-        email = (email or "").strip().lower()
-        local, _, domain = email.partition("@")
-        if not local or "." not in domain:
-            raise ValueError("A valid email address is required")
-        if domain != "ilstu.edu":
-            raise ValueError("Email must end with @ilstu.edu")
-        return email

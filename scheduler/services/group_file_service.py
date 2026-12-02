@@ -7,6 +7,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
+from scheduler.domain.field_rules import requireGroupFileExtension, requireGroupFileSize
 from scheduler.domain.group_file import GroupFile
 from scheduler.repositories.group_file_repository import GroupFileRepository
 from scheduler.repositories.group_repository import GroupRepository
@@ -29,12 +30,10 @@ class GroupFileService:
 
         if not fileName or not isinstance(fileBytes, bytes) or not fileBytes:
             raise ValueError("File content must be bytes")
-        if len(fileBytes) > 20 * 1024 * 1024:
-            raise ValueError("Files must be 20 MiB or smaller")
+        requireGroupFileSize(len(fileBytes))
 
         baseName = os.path.basename(fileName)
-        if os.path.splitext(baseName)[1].lower() not in {".txt", ".pdf", ".docx"}:
-            raise ValueError("Group files must be .txt, .pdf, or .docx")
+        requireGroupFileExtension(fileName)
 
         groupDirectory = os.path.join(self._storageDirectory, str(groupId))
         os.makedirs(groupDirectory, exist_ok=True)

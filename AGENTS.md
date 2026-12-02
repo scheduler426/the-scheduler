@@ -1,4 +1,4 @@
-# CLAUDE.md
+# AGENTS.md
 
 ## Repo Map & Commands
 - **App:** `scheduler/cli` (CLI entry point: `python -m scheduler.cli`)

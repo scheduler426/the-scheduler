@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from scheduler.infrastructure.email_service import MailDeliveryError
 from scheduler.controllers.response import Response, respond
+from scheduler.domain.field_rules import normalizeInviteEmail
 from scheduler.domain.invitation import Invitation
 from scheduler.domain.user import User
 from scheduler.services.authentication_service import AuthenticationService
@@ -57,15 +58,18 @@ class MembershipController:
         emails = request.get("emails")
         if not isinstance(emails, list) or not emails:
             raise ValueError("emails must be a non-empty list")
-        if any(
-            not isinstance(email, str) or not email.strip().lower().endswith("@ilstu.edu")
-            for email in emails
-        ):
-            raise ValueError("Invitations must go to @ilstu.edu addresses")
+        normalizedEmails = []
+        for email in emails:
+            if not isinstance(email, str):
+                raise ValueError("Invitations must go to @ilstu.edu addresses")
+            try:
+                normalizedEmails.append(normalizeInviteEmail(email))
+            except ValueError:
+                raise ValueError("Invitations must go to @ilstu.edu addresses") from None
 
         invitations: list[dict] = []
         savedTokens: list[str] = []
-        for email in emails:
+        for email in normalizedEmails:
             try:
                 invitation = self._membershipService.inviteUser(groupId, email, session.userId)
             except InvitationMailDeliveryError as error:

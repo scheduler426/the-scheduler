@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from typing import Optional
 
+from scheduler.domain.field_rules import requireConflictReason, requireReminderMessage
 from scheduler.domain.group import Group
 from scheduler.domain.scheduled_meeting import ScheduledMeeting
 from scheduler.domain.user import User
@@ -95,8 +96,7 @@ class GroupService:
         """
         if self._emailService is None or self._reminderTemplateFactory is None:
             raise RuntimeError("EmailService is required to send reminders")
-        if not message or not message.strip():
-            raise ValueError("Reminder message is required")
+        requireReminderMessage(message)
         group = self._requireGroup(groupId)
         if senderUserId is not None and not self._groupRepo.isMember(groupId, senderUserId):
             raise PermissionError("Only group members can send reminders")
@@ -122,8 +122,7 @@ class GroupService:
         """
         if self._emailService is None or self._conflictTemplateFactory is None or self._retrievalService is None:
             raise RuntimeError("EmailService and meeting lookup are required to report a conflict")
-        if not reason or not reason.strip():
-            raise ValueError("A reason is required")
+        requireConflictReason(reason)
         meeting = self._retrievalService.getMeetingForUser(userId, meetingId)
         members = self._groupRepo.findMembers(meeting.groupId)
         reporter = next((member for member in members if member.userId == userId), None)

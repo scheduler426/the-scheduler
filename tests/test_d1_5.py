@@ -45,6 +45,21 @@ def test_registerRejectsWeakPassword(app, password):
     assert "at least 8 characters" in response.message
 
 
+def test_registerRejectsMissingName(app):
+    response = app.userController.handleRegisterUser({**ADA, "firstName": " "})
+    assert response.status == "invalid"
+    assert response.message == "First name is required"
+
+
+def test_checkRegistrationEmailReportsTheProblemForThatField(app):
+    app.userController.handleRegisterUser(ADA)
+    with pytest.raises(ValueError, match="already exists"):
+        app.userController.checkRegistrationEmail("Ada@ilstu.edu")
+    with pytest.raises(ValueError, match="Email must end with @ilstu.edu"):
+        app.userController.checkRegistrationEmail("ada@gmail.com")
+    assert app.userController.checkRegistrationEmail("New.User@ILSTU.edu") == "new.user@ilstu.edu"
+
+
 def test_registerRejectsDuplicate(app):
     app.userController.handleRegisterUser(ADA)
     assert app.userController.handleRegisterUser(ADA).status == "invalid"

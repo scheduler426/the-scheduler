@@ -11,6 +11,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Iterable, Iterator, Optional
 
+from scheduler.domain.field_rules import requireCadence, requirePositiveCount, requireWindowEnd
 from scheduler.domain.availability_schedule import AvailabilitySchedule
 from scheduler.domain.meeting_poll import MeetingPoll
 from scheduler.domain.time_slot import TimeSlot
@@ -44,12 +45,11 @@ class MeetingGenerator:
         cadence: str = "weekly", 
     ) -> None:
         """Remember the window, length, step, suggestion cap, and optional close time."""
-        if windowEnd <= windowStart:
-            raise ValueError("windowEnd must be after windowStart")
-        if durationMinutes <= 0 or stepMinutes <= 0 or maxSuggestions <= 0:
-            raise ValueError("durationMinutes, stepMinutes and maxSuggestions must be positive")
-        if cadence not in ("once", "daily", "weekly"):
-            raise ValueError("cadence must be once, daily, or weekly")
+        requireWindowEnd(windowStart, windowEnd)
+        requirePositiveCount(durationMinutes)
+        requirePositiveCount(stepMinutes)
+        requirePositiveCount(maxSuggestions)
+        cadence = requireCadence(cadence)
         self._constraints = {
             "windowStart": windowStart,
             "windowEnd": windowEnd,
