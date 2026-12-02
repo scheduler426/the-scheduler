@@ -103,8 +103,11 @@ class AuthMenu(BaseMenu):
         if has_account == 2:
             self._handle_register_flow()
         if has_account in (1, 2):
+            self.io.print_output("")
+            self.io.print_output("=== Sign In to Scheduler ===")
             self._handle_login_flow()
             if self.session_state.is_authenticated():
+                self.io.print_output("")
                 invite_token = self.io.prompt_string("Enter Invitation Token (or press Enter to cancel)")
                 if not invite_token:
                     self.io.print_output("Invitation redemption cancelled.")
