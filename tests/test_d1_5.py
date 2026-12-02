@@ -26,7 +26,7 @@ def login(app, email="ada@ilstu.edu", password="secret12") -> str:
 def test_registerReturnsPublicUser(app, capsys):
     response = app.userController.handleRegisterUser(ADA)
     assert response.status == "ok"
-    assert set(response.data) == {"userId", "email", "firstName", "lastName", "allowEmailReminders"}
+    assert set(response.data) == {"userId", "email", "firstName", "lastName", "allowEmailReminders", "description"}
     assert response.data["email"] == "ada@ilstu.edu"
     output = capsys.readouterr().out
     assert "To: ada@ilstu.edu" in output and "Your scheduler account" in output and "Ada" in output

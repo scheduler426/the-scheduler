@@ -1,6 +1,6 @@
 """A registered person. Profile fields live on this account, not on a separate profile type.
 
-User keeps the name, email, password hash, and reminder flag. UserRepository
+User keeps the name, email, password hash, bio, and reminder flag. UserRepository
 loads and saves the account, and UserService registers and updates it.
 Hashing and sessions happen elsewhere. Availability is stored through
 UserService. allowEmailReminders is only stored here.
@@ -24,6 +24,7 @@ class User:
         firstName: str,
         lastName: str,
         allowEmailReminders: bool = True,
+        description: str = "",
     ):
         self._userId = userId
         self._email = email
@@ -31,6 +32,7 @@ class User:
         self._firstName = firstName
         self._lastName = lastName
         self._allowEmailReminders = allowEmailReminders
+        self._description = description or ""
 
     @property
     def userId(self) -> Optional[int]:
@@ -55,3 +57,7 @@ class User:
     @property
     def allowEmailReminders(self) -> bool:
         return self._allowEmailReminders
+
+    @property
+    def description(self) -> str:
+        return self._description

@@ -68,6 +68,7 @@ class PasswordRecoveryService:
                 user.firstName,
                 user.lastName,
                 user.allowEmailReminders,
+                user.description,
             )
         )
 
