@@ -85,22 +85,6 @@ class ProfileMenu(BaseMenu):
         )
         desc_input = self.io.prompt_string(f"Bio / Description [{current_data['description']}]")
 
-        new_password = ""
-        while True:
-            pwd_first = self.io.prompt_until_valid(
-                "New Password (leave blank to keep current)",
-                requirePassword,
-                secret=True,
-                allow_empty=True,
-            )
-            if not pwd_first:
-                break
-            pwd_confirm = self.io.prompt_password("Confirm New Password")
-            if pwd_first == pwd_confirm:
-                new_password = pwd_first
-                break
-            self.io.print_output("Passwords do not match. Please try again or leave blank to skip.")
-
         updated_email = email_input or current_data["email"]
         updated_first = first_name_input or current_data["firstName"]
         updated_last = last_name_input or current_data["lastName"]
@@ -120,19 +104,44 @@ class ProfileMenu(BaseMenu):
             "Profile updated.",
         ):
             return
-        if new_password:
+
+        while True:
+            current_password = self.io.prompt_password("Current Password (or press Enter to skip)")
+            if not current_password:
+                self.io.print_output("Password change skipped.")
+                return
+
+            verify_result = self.user_controller.verifyPassword({"token": token, "currentPassword": current_password})
+            if not show_result(self.io, verify_result):
+                if verify_result.status == "forbidden":
+                    self.io.print_output("Current password is incorrect.")
+                    continue
+                return
+
+            new_password = ""
             while True:
-                current_password = self.io.prompt_password("Current Password (or press Enter to skip)")
-                if not current_password:
+                pwd_first = self.io.prompt_until_valid(
+                    "New Password (leave blank to skip)",
+                    requirePassword,
+                    secret=True,
+                    allow_empty=True,
+                )
+                if not pwd_first:
                     self.io.print_output("Password change skipped.")
                     return
-                result = self.user_controller.handleChangePassword(
-                    {"token": token, "currentPassword": current_password, "newPassword": new_password}
-                )
-                if show_result(self.io, result, "Password updated."):
-                    return
-                if result.status != "forbidden":
-                    return
+                pwd_confirm = self.io.prompt_password("Confirm New Password")
+                if pwd_first == pwd_confirm:
+                    new_password = pwd_first
+                    break
+                self.io.print_output("Passwords do not match. Please try again or leave blank to skip.")
+
+            result = self.user_controller.handleChangePassword(
+                {"token": token, "currentPassword": current_password, "newPassword": new_password}
+            )
+            if show_result(self.io, result, "Password updated."):
+                return
+            if result.status != "forbidden":
+                return
 
     def _handle_schedule_flow(self) -> None:
         token = self.session_state.get_token()

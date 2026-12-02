@@ -63,6 +63,9 @@ class UserController:
         session = self._authService.requireSession(token)
         return self._userService.prepareProfileEmail(session.userId, email)
 
+    def verifyPassword(self, request: dict) -> Response:
+        return respond(lambda: self._verifyPassword(request))
+
     def fetchScheduleSlots(self, token: str) -> list[TimeSlot]:
         """Return the signed-in user's saved slots. Raises when the token is not active."""
         session = self._authService.requireSession(token)
@@ -120,6 +123,11 @@ class UserController:
         (password,) = self._required(request, "password")
         self._userService.deleteUserAccount(session.userId, password)
         self._sessionManager.removeSessionsForUser(session.userId)
+
+    def _verifyPassword(self, request: dict) -> None:
+        session = self._authService.requireSession(request.get("token"))
+        (currentPassword,) = self._required(request, "currentPassword")
+        self._userService.verifyPassword(session.userId, currentPassword)
 
     @staticmethod
     def _required(request: dict, *keys: str) -> list:
