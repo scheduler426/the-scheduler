@@ -10,6 +10,9 @@ from scheduler.cli.results import show_result
 from scheduler.cli.session_state import SessionState
 from scheduler.controllers.auth_controller import AuthController
 from scheduler.controllers.user_controller import UserController
+from scheduler.domain.field_rules import requireEndAfterStart, requirePassword, requirePersonName
+from scheduler.domain.time_slot import TimeSlot as DomainTimeSlot
+from scheduler.services.authentication_service import AuthenticationError
 
 
 @dataclass
@@ -61,14 +64,35 @@ class ProfileMenu(BaseMenu):
         current_data = result.data
 
         self.io.print_output("Enter new values below, or leave blank (press Enter) to keep existing data.")
-        email_input = self.io.prompt_string(f"Email [{current_data['email']}]")
-        first_name_input = self.io.prompt_string(f"First Name [{current_data['firstName']}]")
-        last_name_input = self.io.prompt_string(f"Last Name [{current_data['lastName']}]")
-        desc_input = self.io.prompt_string("Bio / Description (not stored)")
+        try:
+            email_input = self.io.prompt_until_valid(
+                f"Email [{current_data['email']}]",
+                lambda raw: self.user_controller.checkProfileEmail(token, raw),
+                allow_empty=True,
+            )
+        except AuthenticationError as error:
+            self.io.print_output(str(error))
+            return
+        first_name_input = self.io.prompt_until_valid(
+            f"First Name [{current_data['firstName']}]",
+            lambda raw: requirePersonName(raw, "First name"),
+            allow_empty=True,
+        )
+        last_name_input = self.io.prompt_until_valid(
+            f"Last Name [{current_data['lastName']}]",
+            lambda raw: requirePersonName(raw, "Last name"),
+            allow_empty=True,
+        )
+        desc_input = self.io.prompt_string(f"Bio / Description [{current_data['description']}]")
 
         new_password = ""
         while True:
-            pwd_first = self.io.prompt_password("New Password (leave blank to keep current)")
+            pwd_first = self.io.prompt_until_valid(
+                "New Password (leave blank to keep current)",
+                requirePassword,
+                secret=True,
+                allow_empty=True,
+            )
             if not pwd_first:
                 break
             pwd_confirm = self.io.prompt_password("Confirm New Password")
@@ -80,8 +104,7 @@ class ProfileMenu(BaseMenu):
         updated_email = email_input or current_data["email"]
         updated_first = first_name_input or current_data["firstName"]
         updated_last = last_name_input or current_data["lastName"]
-        if desc_input:
-            self.io.print_output("A profile description is not stored.")
+        updated_description = desc_input or current_data["description"]
 
         if not show_result(
             self.io,
@@ -91,23 +114,25 @@ class ProfileMenu(BaseMenu):
                     "email": updated_email,
                     "firstName": updated_first,
                     "lastName": updated_last,
+                    "description": updated_description,
                 }
             ),
             "Profile updated.",
         ):
             return
         if new_password:
-            current_password = self.io.prompt_password("Current Password (or press Enter to skip)")
-            if not current_password:
-                self.io.print_output("Password change skipped.")
-                return
-            show_result(
-                self.io,
-                self.user_controller.handleChangePassword(
+            while True:
+                current_password = self.io.prompt_password("Current Password (or press Enter to skip)")
+                if not current_password:
+                    self.io.print_output("Password change skipped.")
+                    return
+                result = self.user_controller.handleChangePassword(
                     {"token": token, "currentPassword": current_password, "newPassword": new_password}
-                ),
-                "Password updated.",
-            )
+                )
+                if show_result(self.io, result, "Password updated."):
+                    return
+                if result.status != "forbidden":
+                    return
 
     def _handle_schedule_flow(self) -> None:
         token = self.session_state.get_token()
@@ -167,20 +192,27 @@ class ProfileMenu(BaseMenu):
                 if start_time is None:
                     self.io.print_output("Add time slot cancelled.")
                     continue
-                end_time = self.io.prompt_optional_date_time("End Date & Time")
+                end_time = self.io.prompt_optional_date_time(
+                    "End Date & Time",
+                    validate=lambda end: requireEndAfterStart(start_time, end),
+                )
                 if end_time is None:
                     self.io.print_output("Add time slot cancelled.")
                     continue
-                if end_time <= start_time:
-                    self.io.print_output("End time must be after start time.")
-                    continue
-                cadence_idx = self.io.prompt_choice(["ONCE", "WEEKLY", "Cancel"])
-                if cadence_idx == 3:
-                    self.io.print_output("Add time slot cancelled.")
-                    continue
-                cadence = "once" if cadence_idx == 1 else "weekly"
-                next_id = max((slot.slot_id for slot in slots), default=0) + 1
-                slots.append(TimeSlot(next_id, start_time, end_time, cadence))
+                while True:
+                    cadence_idx = self.io.prompt_choice(["ONCE", "WEEKLY", "Cancel"])
+                    if cadence_idx == 3:
+                        self.io.print_output("Add time slot cancelled.")
+                        break
+                    cadence = "once" if cadence_idx == 1 else "weekly"
+                    try:
+                        DomainTimeSlot(start_time, end_time, cadence)
+                    except ValueError as error:
+                        self.io.print_output(str(error))
+                        continue
+                    next_id = max((slot.slot_id for slot in slots), default=0) + 1
+                    slots.append(TimeSlot(next_id, start_time, end_time, cadence))
+                    break
             elif action == 2:
                 if not slots:
                     self.io.print_output("No slots available to remove.")
@@ -199,12 +231,12 @@ class ProfileMenu(BaseMenu):
                     {"startTime": slot.start_time, "endTime": slot.end_time, "cadence": slot.cadence}
                     for slot in slots
                 ]
-                show_result(
+                if show_result(
                     self.io,
                     self.user_controller.handleUpdateSchedule({"token": token, "slots": payload}),
                     "Schedule saved.",
-                )
-                return
+                ):
+                    return
             elif action == 4:
                 self.io.print_output("Schedule changes discarded.")
                 return

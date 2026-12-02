@@ -26,7 +26,7 @@ def login(app, email="ada@ilstu.edu", password="secret12") -> str:
 def test_registerReturnsPublicUser(app, capsys):
     response = app.userController.handleRegisterUser(ADA)
     assert response.status == "ok"
-    assert set(response.data) == {"userId", "email", "firstName", "lastName", "allowEmailReminders"}
+    assert set(response.data) == {"userId", "email", "firstName", "lastName", "allowEmailReminders", "description"}
     assert response.data["email"] == "ada@ilstu.edu"
     output = capsys.readouterr().out
     assert "To: ada@ilstu.edu" in output and "Your scheduler account" in output and "Ada" in output
@@ -43,6 +43,21 @@ def test_registerRejectsWeakPassword(app, password):
     response = app.userController.handleRegisterUser({**ADA, "password": password})
     assert response.status == "invalid"
     assert "at least 8 characters" in response.message
+
+
+def test_registerRejectsMissingName(app):
+    response = app.userController.handleRegisterUser({**ADA, "firstName": " "})
+    assert response.status == "invalid"
+    assert response.message == "First name is required"
+
+
+def test_checkRegistrationEmailReportsTheProblemForThatField(app):
+    app.userController.handleRegisterUser(ADA)
+    with pytest.raises(ValueError, match="already exists"):
+        app.userController.checkRegistrationEmail("Ada@ilstu.edu")
+    with pytest.raises(ValueError, match="Email must end with @ilstu.edu"):
+        app.userController.checkRegistrationEmail("ada@gmail.com")
+    assert app.userController.checkRegistrationEmail("New.User@ILSTU.edu") == "new.user@ilstu.edu"
 
 
 def test_registerRejectsDuplicate(app):

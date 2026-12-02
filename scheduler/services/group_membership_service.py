@@ -11,6 +11,7 @@ from __future__ import annotations
 import secrets
 from datetime import datetime, timedelta
 
+from scheduler.domain.field_rules import normalizeInviteEmail
 from scheduler.domain.invitation import Invitation
 from scheduler.domain.user import User
 from scheduler.infrastructure.email_service import EmailService, MailDeliveryError
@@ -60,28 +61,41 @@ class GroupMembershipService:
             groupId,
             inviterUserId,
             secrets.token_urlsafe(32),
-            email.strip().lower(),
+            normalizeInviteEmail(email),
             Invitation.PENDING,
             datetime.now() + self._inviteValidity,
         )
-
-        local, _, domain = invitation.inviteeEmail.partition("@")
-        if not local or domain != "ilstu.edu":
-            raise ValueError("Invitations must go to an @ilstu.edu address")
         self._inviteRepo.save(invitation)
 
         group = self._groupRepo.findById(groupId)
-        body = self._templateFactory.buildInvitationEmail(group.groupName, invitation.inviteToken)
+        inviterName, replyTo = self._inviterIdentity(inviterUserId)
+        body = self._templateFactory.buildInvitationEmail(
+            group.groupName, invitation.inviteToken, inviterName, invitation.inviteeEmail
+        )
+        html = self._templateFactory.buildInvitationHtml(
+            group.groupName, invitation.inviteToken, inviterName, invitation.inviteeEmail
+        )
         try:
             self._emailService.sendEmail(
                 invitation.inviteeEmail,
-                f"Invitation to {group.groupName}",
+                f"{inviterName} invited you to {group.groupName}",
                 body,
+                replyTo=replyTo,
+                html=html,
+                senderName=f"{inviterName} via The Scheduler",
             )
         except MailDeliveryError as error:
             raise InvitationMailDeliveryError(invitation) from error
 
         return invitation
+
+    def _inviterIdentity(self, inviterUserId: int) -> tuple[str, str | None]:
+        """Name for the letter, and the inviter's address for Reply-To when we have one."""
+        inviter = self._userRepo.findById(inviterUserId)
+        if inviter is None:
+            return "A classmate", None
+        name = f"{inviter.firstName} {inviter.lastName}".strip() or "A classmate"
+        return name, inviter.email or None
 
     def processInviteLink(self, token: str, userId: int) -> None:
         """Add userId to the group and mark the invite accepted when it is still pending."""

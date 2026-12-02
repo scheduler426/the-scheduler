@@ -22,7 +22,7 @@ class FailingEmailService:
     def __init__(self):
         self.sent = []
 
-    def sendEmail(self, to: str, subject: str, body: str) -> None:
+    def sendEmail(self, to: str, subject: str, body: str, **kwargs) -> None:
         self.sent.append((to, subject, body))
         raise MailDeliveryError("SMTP unavailable")
 
@@ -46,9 +46,9 @@ def test_inviteUserKeepsSavedInvitationWhenEmailFails():
     with pytest.raises(MailDeliveryError, match=r"Invitation .+ was saved but the email was not sent") as error:
         service.inviteUser(groupId, "student@ilstu.edu", 17)
 
-    token = emailService.sent[0][2].rsplit(" ", 1)[1]
+    token = emailService.sent[0][2].rsplit(" ", 1)[1].strip()
     assert str(error.value) == f"Invitation {token} was saved but the email was not sent"
-    assert emailService.sent[0][:2] == ("student@ilstu.edu", "Invitation to IT 426")
+    assert emailService.sent[0][:2] == ("student@ilstu.edu", "A classmate invited you to IT 426")
     assert db.sql(
         "SELECT inviteeEmail, status, inviteToken FROM groupInvitations WHERE inviteToken = ?", [token]
     ).fetchone() == ("student@ilstu.edu", "pending", token)

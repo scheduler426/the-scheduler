@@ -8,6 +8,7 @@ same whether or not the email has an account. A reset does not log the user in.
 
 from __future__ import annotations
 
+from scheduler.domain.field_rules import requirePassword
 from scheduler.domain.user import User
 from scheduler.infrastructure.auth_email_template_factory import AuthEmailTemplateFactory
 from scheduler.infrastructure.email_service import EmailService, MailDeliveryError
@@ -51,15 +52,14 @@ class PasswordRecoveryService:
         except MailDeliveryError:
             return
 
+    def assertResetToken(self, token: str) -> None:
+        """Raise when token cannot reset a password. The password is left as it is."""
+        self._requireUser(self._userIdFromToken(token))
+
     def completePasswordReset(self, token: str, newPassword: str) -> None:
         """Replace the user's password hash when the reset token is valid."""
         user = self._requireUser(self._userIdFromToken(token))
-        if (
-            len(newPassword or "") < 8
-            or not any(c.isalpha() for c in newPassword)
-            or not any(c.isdigit() for c in newPassword)
-        ):
-            raise ValueError("Password must be at least 8 characters and include a letter and a digit")
+        newPassword = requirePassword(newPassword)
         self._userRepo.save(
             User(
                 user.userId,
@@ -68,6 +68,7 @@ class PasswordRecoveryService:
                 user.firstName,
                 user.lastName,
                 user.allowEmailReminders,
+                user.description,
             )
         )
 

@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import base64
+import json
 import smtplib
+import urllib.error
+import urllib.request
+from io import BytesIO
 
 import pytest
 
@@ -18,6 +23,8 @@ SMTP_VARIABLES = ("HOST", "PORT", "FROM", "USERNAME", "PASSWORD")
 def clearSmtpEnvironment(monkeypatch):
     for name in SMTP_VARIABLES:
         monkeypatch.delenv(f"SCHEDULER_SMTP_{name}", raising=False)
+    monkeypatch.delenv("RESEND_API_KEY", raising=False)
+    monkeypatch.delenv("SCHEDULER_RESEND_API_KEY", raising=False)
 
 
 def test_consoleModePrints(capsys):
@@ -131,3 +138,124 @@ def test_respondMapsMailDeliveryError():
         raise MailDeliveryError("x")
     result = respond(fails)
     assert result.status == "mailFailed" and result.message == "x"
+
+
+def test_resendRequiresApiKey():
+    with pytest.raises(MailDeliveryError, match="RESEND_API_KEY"):
+        EmailService(host="resend", sender="noreply@ilstu.edu").sendEmail("a@ilstu.edu", "Hi", "Body")
+
+
+def test_resendRequiresSender():
+    with pytest.raises(MailDeliveryError, match="SCHEDULER_SMTP_FROM"):
+        EmailService(host="resend", apiKey="re_test").sendEmail("a@ilstu.edu", "Hi", "Body")
+
+
+def test_resendPostsPlainText(monkeypatch):
+    captured = {}
+
+    class FakeResponse:
+        def read(self):
+            return b'{"id":"abc"}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def fakeUrlopen(request, timeout=30):
+        captured["url"] = request.full_url
+        captured["method"] = request.get_method()
+        captured["authorization"] = request.get_header("Authorization")
+        captured["userAgent"] = request.get_header("User-agent")
+        captured["payload"] = json.loads(request.data.decode("utf-8"))
+        return FakeResponse()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fakeUrlopen)
+    EmailService(host="resend", sender="Scheduler <noreply@ilstu.edu>", apiKey="re_test").sendEmail(
+        "a@ilstu.edu", "Hi", "Body"
+    )
+    assert captured["url"] == "https://api.resend.com/emails"
+    assert captured["method"] == "POST"
+    assert captured["authorization"] == "Bearer re_test"
+    assert captured["userAgent"] == "SchedulerMailer/1.0"
+    assert captured["payload"] == {
+        "from": "Scheduler <noreply@ilstu.edu>",
+        "to": ["a@ilstu.edu"],
+        "subject": "Hi",
+        "text": "Body",
+    }
+
+
+def test_resendAttachmentIsBase64(monkeypatch):
+    captured = {}
+
+    class FakeResponse:
+        def read(self):
+            return b'{"id":"abc"}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def fakeUrlopen(request, timeout=30):
+        captured["payload"] = json.loads(request.data.decode("utf-8"))
+        return FakeResponse()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fakeUrlopen)
+    EmailService(host="resend", sender="noreply@ilstu.edu", apiKey="re_test").sendEmailWithAttachment(
+        "a@ilstu.edu", "Hi", "Body", "meeting.ics", b"BEGIN:VCALENDAR"
+    )
+    attachment = captured["payload"]["attachments"][0]
+    assert attachment["filename"] == "meeting.ics"
+    assert attachment["content"] == base64.b64encode(b"BEGIN:VCALENDAR").decode("ascii")
+
+
+def test_resendHttpErrorBecomesMailDeliveryError(monkeypatch):
+    def fakeUrlopen(request, timeout=30):
+        raise urllib.error.HTTPError(
+            url=request.full_url,
+            code=401,
+            msg="Unauthorized",
+            hdrs=None,
+            fp=BytesIO(b'{"message":"invalid api key"}'),
+        )
+
+    monkeypatch.setattr(urllib.request, "urlopen", fakeUrlopen)
+    with pytest.raises(MailDeliveryError, match="Resend HTTP 401"):
+        EmailService(host="resend", sender="noreply@ilstu.edu", apiKey="bad").sendEmail(
+            "a@ilstu.edu", "Hi", "Body"
+        )
+
+
+def test_resendApiKeyFromEnvironment(monkeypatch):
+    captured = {}
+
+    class FakeResponse:
+        def read(self):
+            return b'{"id":"abc"}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def fakeUrlopen(request, timeout=30):
+        captured["authorization"] = request.get_header("Authorization")
+        return FakeResponse()
+
+    monkeypatch.setenv("RESEND_API_KEY", "re_from_env")
+    monkeypatch.setenv("SCHEDULER_SMTP_HOST", "resend")
+    monkeypatch.setenv("SCHEDULER_SMTP_FROM", "noreply@ilstu.edu")
+    monkeypatch.setattr(urllib.request, "urlopen", fakeUrlopen)
+    EmailService().sendEmail("a@ilstu.edu", "Hi", "Body")
+    assert captured["authorization"] == "Bearer re_from_env"
+
+
+def test_buildApplicationWithResendHost():
+    app = buildApplication(DuckDBConnection(":memory:"), "test-secret", mailHost="resend")
+    assert app.emailService._host == "resend"
+    app.close()

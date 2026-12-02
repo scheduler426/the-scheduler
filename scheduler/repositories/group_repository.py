@@ -41,12 +41,12 @@ class GroupRepository:
     def findMembers(self, groupId: int) -> list[User]:
         """Return members' profile fields. Their availability schedules are not loaded."""
         rows = self._db.sql(
-            "SELECT u.userId, u.email, u.passwordHash, u.firstName, u.lastName, u.allowEmailReminders "
+            "SELECT u.userId, u.email, u.passwordHash, u.firstName, u.lastName, u.allowEmailReminders, u.description "
             "FROM users u JOIN groupRoster r ON r.userId = u.userId WHERE r.groupId = ? "
             "ORDER BY u.lastName, u.firstName",
             [groupId],
         ).fetchall()
-        return [User(*row[:5], bool(row[5])) for row in rows]
+        return [User(*row[:5], bool(row[5]), row[6]) for row in rows]
 
     def save(self, group: Group) -> int:
         """Insert or update the group and return its id."""

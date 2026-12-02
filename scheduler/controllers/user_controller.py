@@ -51,6 +51,18 @@ class UserController:
     def handleUploadIcs(self, request: dict) -> Response:
         return respond(lambda: self._uploadIcs(request))
 
+    def checkRegistrationEmail(self, email: str) -> str:
+        """Return the stored form of a new account email, or raise ValueError.
+
+        The menu calls this as soon as the email is typed. registerUser checks again.
+        """
+        return self._userService.prepareRegistrationEmail(email)
+
+    def checkProfileEmail(self, token: str, email: str) -> str:
+        """Return the stored form of a profile email for the signed-in user."""
+        session = self._authService.requireSession(token)
+        return self._userService.prepareProfileEmail(session.userId, email)
+
     def fetchScheduleSlots(self, token: str) -> list[TimeSlot]:
         """Return the signed-in user's saved slots. Raises when the token is not active."""
         session = self._authService.requireSession(token)
@@ -100,7 +112,8 @@ class UserController:
     def _updateProfile(self, request: dict) -> None:
         session = self._authService.requireSession(request.get("token"))
         email, firstName, lastName = self._required(request, "email", "firstName", "lastName")
-        self._userService.updateProfileData(session.userId, email, firstName, lastName)
+        description = request.get("description", "")
+        self._userService.updateProfileData(session.userId, email, firstName, lastName, description)
 
     def _deleteAccount(self, request: dict) -> None:
         session = self._authService.requireSession(request.get("token"))
@@ -124,4 +137,5 @@ class UserController:
             "firstName": user.firstName,
             "lastName": user.lastName,
             "allowEmailReminders": user.allowEmailReminders,
+            "description": user.description,
         }

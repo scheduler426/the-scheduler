@@ -8,6 +8,8 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Optional
 
+from scheduler.domain.field_rules import requireReminderMessage
+
 
 class Notification:
     SCHEDULED = "scheduled"
@@ -61,8 +63,7 @@ class Notification:
 
     # Replace the message. Empty or only spaces is rejected.
     def setMessage(self, message: str) -> None:
-        if not message or not message.strip():
-            raise ValueError("Reminder message is required")
+        requireReminderMessage(message)
         self._message = message.strip()
 
     # Mark the reminder as sent

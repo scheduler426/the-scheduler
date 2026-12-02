@@ -60,15 +60,16 @@ def test_handleSendInviteEmailContainsSubjectAndToken(groupApp, capsys):
     inviteToken = response.data[0]["inviteToken"]
     output = capsys.readouterr().out
     assert response.status == "ok"
-    assert "Subject: Invitation to IT 426" in output
-    assert f"Use this token to accept: {inviteToken}" in output
+    assert "Subject: Group Member invited you to IT 426" in output
+    assert f"Your invitation code is {inviteToken}" in output
+    assert "Reply-To: group.member@ilstu.edu" in output
 
 
 def test_handleSendInviteReportsSavedTokensOnPartialMailFailure(groupApp, monkeypatch):
     app, token, groupId = groupApp
     sent = []
 
-    def sendEmail(to: str, subject: str, body: str) -> None:
+    def sendEmail(to: str, subject: str, body: str, **kwargs) -> None:
         sent.append(to)
         if to == "second@ilstu.edu":
             raise MailDeliveryError("SMTP unavailable")
