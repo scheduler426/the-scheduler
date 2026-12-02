@@ -4,6 +4,33 @@ The scheduler helps a group of Illinois State people find a time they can meet. 
 
 Accounts use an `@ilstu.edu` email. The password is stored as a hash, which is a scrambled form of the password, so the real password is never kept.
 
+## Getting Started
+
+### Install dependencies (one-time setup)
+```bash
+pip install -r requirements.txt
+```
+
+### Run the application
+```bash
+python -m scheduler.cli
+```
+
+This will start the CLI where you can log in, create an account, or reset your password.
+
+### Configuration
+
+The application requires the following environment variable:
+- `SECRET_KEY`: A secret key used for signing session tokens and password reset tokens. Set this before running the app:
+  ```bash
+  $env:SECRET_KEY = "your-secret-key-here"  # PowerShell
+  export SECRET_KEY="your-secret-key-here"   # Bash
+  ```
+
+Optional:
+- `GROUP_FILE_DIR`: Directory where group file attachments are stored (defaults to `data/group-files`)
+- `MAIL_HOST`: SMTP server for sending emails (if not set, emails are simulated)
+
 ## Accounts
 
 Register asks for an email, a first name, a last name, and a password. The email is stored in lower case and must end with `@ilstu.edu`. The password must be at least 8 characters and include a letter and a digit. A confirmation email goes out. The account is kept even if that email fails to send. Registering does not sign the person in.
