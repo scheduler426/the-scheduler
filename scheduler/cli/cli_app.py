@@ -4,7 +4,7 @@ from scheduler.cli.auth_menu import AuthMenu
 from scheduler.cli.console_io import ConsoleIO
 from scheduler.cli.group_menu import GroupMenu
 from scheduler.cli.profile_menu import ProfileMenu
-from scheduler.cli.results import show_result
+from scheduler.cli.results import show_result, SessionExpiredError
 from scheduler.cli.scheduling_menu import SchedulingMenu
 from scheduler.cli.session_state import SessionState
 from scheduler.controllers.auth_controller import AuthController
@@ -34,7 +34,10 @@ class CLIApp:
             if not self.session_state.is_authenticated():
                 self.auth_menu.show_guest_menu()
             else:
-                self._show_main_menu()
+                try:
+                    self._show_main_menu()
+                except SessionExpiredError:
+                    self.session_state.clear()
 
     def _show_main_menu(self) -> None:
         self.io.print_output("=== Main Menu ===")
@@ -54,5 +57,9 @@ class CLIApp:
             self.scheduling_menu.show()
         elif choice == 4:
             token = self.session_state.get_token()
-            if show_result(self.io, self.auth_controller.handleLogout({"token": token}), "Logged out."):
-                self.session_state.clear()
+            logout_response = self.auth_controller.handleLogout({"token": token})
+            if logout_response.status == "unauthenticated":
+                self.io.print_output("Your session has expired. Please log in again.")
+            else:
+                show_result(self.io, logout_response, "Logged out.")
+            self.session_state.clear()
