@@ -3,6 +3,7 @@ from __future__ import annotations
 from scheduler.cli.console_io import ConsoleIO
 from scheduler.cli.session_state import SessionState
 from scheduler.controllers.group_controller import GroupController
+from scheduler.services.authentication_service import AuthenticationError
 
 
 class BaseMenu:
@@ -10,24 +11,34 @@ class BaseMenu:
         self.io = io
         self.session_state = session_state
 
+    def _call(self, action):
+        """Run a fetch that raises. Return (False, None) after printing a known error."""
+        try:
+            return True, action()
+        except (AuthenticationError, PermissionError, LookupError, ValueError) as error:
+            self.io.print_output(str(error))
+            return False, None
+
     def _select_group(self, token: str, group_controller: GroupController) -> int | None:
-        groups = group_controller.fetch_user_groups(token)
+        ok, groups = self._call(lambda: group_controller.fetchUserGroups(token))
+        if not ok:
+            return None
         if not groups:
             self.io.print_output("You are not currently a member of any groups.")
             return None
 
         name_counts: dict[str, int] = {}
-        for g in groups:
-            name_counts[g.group_name] = name_counts.get(g.group_name, 0) + 1
+        for group in groups:
+            name_counts[group.groupName] = name_counts.get(group.groupName, 0) + 1
 
         self.io.print_output("Available Groups:")
-        for g in groups:
+        for group in groups:
             desc_text = (
-                f" - Description: {g.description}"
-                if (name_counts[g.group_name] > 1 or g.description)
+                f" - Description: {group.description}"
+                if (name_counts[group.groupName] > 1 or group.description)
                 else ""
             )
-            self.io.print_output(f"  [ID: {g.group_id}] {g.group_name}{desc_text}")
+            self.io.print_output(f"  [ID: {group.groupId}] {group.groupName}{desc_text}")
         self.io.print_output("")
 
         group_id = self.io.prompt_optional_int("Enter Group ID to select")
@@ -35,14 +46,14 @@ class BaseMenu:
             self.io.print_output("Group selection cancelled.")
             return None
 
-        selected = next((g for g in groups if g.group_id == group_id), None)
+        selected = next((group for group in groups if group.groupId == group_id), None)
         if not selected:
             self.io.print_output(f"Group ID {group_id} does not exist.")
             return None
 
-        self.session_state.set_active_group_id(selected.group_id, selected.group_name)
-        self.io.print_output(f"Active group set to '{selected.group_name}' (ID: {selected.group_id}).")
-        return selected.group_id
+        self.session_state.set_active_group_id(selected.groupId, selected.groupName)
+        self.io.print_output(f"Active group set to '{selected.groupName}' (ID: {selected.groupId}).")
+        return selected.groupId
 
     def _ensure_active_group(self, token: str, group_controller: GroupController) -> int | None:
         group_id = self.session_state.get_active_group_id()

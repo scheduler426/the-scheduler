@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from scheduler.cli.console_io import ConsoleIO
-from scheduler.cli.session_state import SessionState
 from scheduler.cli.auth_menu import AuthMenu
-from scheduler.cli.profile_menu import ProfileMenu
+from scheduler.cli.console_io import ConsoleIO
 from scheduler.cli.group_menu import GroupMenu
+from scheduler.cli.profile_menu import ProfileMenu
+from scheduler.cli.results import show_result
 from scheduler.cli.scheduling_menu import SchedulingMenu
+from scheduler.cli.session_state import SessionState
 from scheduler.controllers.auth_controller import AuthController
 
 
@@ -53,5 +54,5 @@ class CLIApp:
             self.scheduling_menu.show()
         elif choice == 4:
             token = self.session_state.get_token()
-            self.io.print_output(self.auth_controller.handle_logout(token))
-            self.session_state.clear()
+            if show_result(self.io, self.auth_controller.handleLogout({"token": token}), "Logged out."):
+                self.session_state.clear()

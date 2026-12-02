@@ -1,14 +1,16 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from scheduler.cli.base_menu import BaseMenu
 from scheduler.cli.console_io import ConsoleIO
+from scheduler.cli.results import show_result
 from scheduler.cli.session_state import SessionState
 from scheduler.controllers.group_controller import GroupController
 from scheduler.controllers.meeting_controller import MeetingController
 from scheduler.controllers.membership_controller import MembershipController
-from scheduler.controllers.notification_controller import NotificationController
+from scheduler.controllers.response import Response
 from scheduler.controllers.scheduling_controller import SchedulingController
-from scheduler.controllers.vote_controller import VoteController
 
 
 class SchedulingMenu(BaseMenu):
@@ -50,10 +52,13 @@ class SchedulingMenu(BaseMenu):
         if group_id is None:
             return
 
-        has_poll, active_poll, poll_summary = self.scheduling_controller.handle_get_active_poll_details(
-            token, group_id
-        )
-        self.io.print_output(poll_summary)
+        details = self.scheduling_controller.handleGetActivePollDetails({"token": token, "groupId": group_id})
+        if details.status != Response.OK:
+            self.io.print_output(details.message or details.status)
+            return
+        poll = details.data["poll"] if details.data else None
+        summary = details.data["summary"] if details.data else "This group has no active poll."
+        self.io.print_output(summary)
 
         choice = self.io.prompt_choice(
             [
@@ -66,113 +71,161 @@ class SchedulingMenu(BaseMenu):
             ]
         )
         if choice == 1:
-            start = self.io.prompt_optional_date_time("Window Start")
-            if start is None:
-                self.io.print_output("Suggestion generation cancelled.")
-                return
-            end = self.io.prompt_optional_date_time("Window End")
-            if end is None:
-                self.io.print_output("Suggestion generation cancelled.")
-                return
-            duration = self.io.prompt_optional_int("Duration (minutes)")
-            if duration is None:
-                self.io.print_output("Suggestion generation cancelled.")
-                return
-            cadence = self.io.prompt_string("Cadence (e.g., ONCE, WEEKLY, or press Enter to cancel)")
-            if not cadence:
-                self.io.print_output("Suggestion generation cancelled.")
-                return
-            self.io.print_output(
-                self.scheduling_controller.handle_generate_suggestions(
-                    token, group_id, start, end, duration, cadence
-                )
-            )
+            self._generate_suggestions(token, group_id)
         elif choice == 2:
-            if not has_poll or not active_poll:
-                self.io.print_output("No active poll exists to vote on. Generate suggestions first.")
-                return
-            slots = getattr(active_poll, "suggested_slots", [])
-            if not slots:
-                self.io.print_output("No suggested time slots are available to vote on.")
-                return
-
-            poll_id = active_poll.poll_id
-            pref_map = {1: "Yes", 2: "If need be", 3: "Can't make it"}
-
-            self.io.print_output(
-                f"Voting on Poll [ID: {poll_id}] ({len(slots)} suggested time slot(s)).\n"
-                "Please select your preference for each option below:"
-            )
-            for idx, slot in enumerate(slots, start=1):
-                self.io.print_output(
-                    f"Option {idx} of {len(slots)}: [Slot ID: {slot.slot_id}] "
-                    f"{slot.start_time} to {slot.end_time} ({slot.cadence})"
-                )
-                pref_idx = self.io.prompt_choice(
-                    [
-                        "Yes",
-                        "If need be",
-                        "Can't make it",
-                        "Back (Cancel Voting)",
-                    ]
-                )
-                if pref_idx == 4:
-                    self.io.print_output("Voting cancelled. Returning to poll menu.")
-                    return
-                self.io.print_output(
-                    self.scheduling_controller.handle_cast_vote(
-                        token, poll_id, slot.slot_id, pref_map[pref_idx]
-                    )
-                )
-
-            self.io.print_output("All votes submitted! Returning to poll menu.")
+            self._vote(token, poll)
         elif choice == 3:
-            if not has_poll or not active_poll:
-                self.io.print_output("No active poll exists for this group.")
-                return
-            self.io.print_output(self.scheduling_controller.format_poll_details(active_poll))
-            self.io.print_output(self.scheduling_controller.handle_get_poll_status(token, active_poll.poll_id))
+            self._show_poll_status(token, group_id, poll)
+        elif choice == 4:
+            show_result(
+                self.io,
+                self.scheduling_controller.handleResetPoll({"token": token, "groupId": group_id}),
+                "Poll reset.",
+            )
+        elif choice == 5:
+            self._finalize(token, group_id, poll)
 
-            status = self.scheduling_controller.fetch_poll_status(token, active_poll.poll_id)
-            pending_emails = status.get("pending_voters", []) if status else []
-            if not pending_emails:
-                return
+    def _generate_suggestions(self, token: str, group_id: int) -> None:
+        start = self.io.prompt_optional_date_time("Window Start")
+        if start is None:
+            self.io.print_output("Suggestion generation cancelled.")
+            return
+        end = self.io.prompt_optional_date_time("Window End")
+        if end is None:
+            self.io.print_output("Suggestion generation cancelled.")
+            return
+        duration = self.io.prompt_optional_int("Duration (minutes)")
+        if duration is None:
+            self.io.print_output("Suggestion generation cancelled.")
+            return
+        cadence = self.io.prompt_string("Cadence (once, daily, or weekly, or press Enter to cancel)")
+        if not cadence:
+            self.io.print_output("Suggestion generation cancelled.")
+            return
+        show_result(
+            self.io,
+            self.scheduling_controller.handleGenerateSuggestions(
+                {
+                    "token": token,
+                    "groupId": group_id,
+                    "windowStart": start,
+                    "windowEnd": end,
+                    "durationMinutes": duration,
+                    "cadence": cadence.strip().lower(),
+                }
+            ),
+            "Suggestions generated.",
+        )
 
-            follow_choice = self.io.prompt_choice(
+    def _vote(self, token: str, poll: dict | None) -> None:
+        if not poll:
+            self.io.print_output("No active poll exists to vote on. Generate suggestions first.")
+            return
+        slots = poll.get("suggestions") or []
+        if not slots:
+            self.io.print_output("No suggested time slots are available to vote on.")
+            return
+
+        poll_id = poll["pollId"]
+        pref_map = {1: "Yes", 2: "If need be", 3: "Can't make it"}
+        self.io.print_output(
+            f"Voting on Poll [ID: {poll_id}] ({len(slots)} suggested time slot(s)).\n"
+            "Please select your preference for each option below:"
+        )
+        for idx, slot in enumerate(slots, start=1):
+            self.io.print_output(
+                f"Option {idx} of {len(slots)}: [Suggestion ID: {slot['suggestionId']}] "
+                f"{slot['startTime']} to {slot['endTime']} ({slot['cadence']})"
+            )
+            pref_idx = self.io.prompt_choice(
                 [
-                    "Send Email Reminder to Pending Voters",
-                    "Back",
+                    "Yes",
+                    "If need be",
+                    "Can't make it",
+                    "Back (Cancel Voting)",
                 ]
             )
-            if follow_choice == 1:
-                members = self.membership_controller.fetch_group_members(token, group_id)
-                target_ids = [m.user_id for m in members if m.email in pending_emails]
-                if not target_ids:
-                    self.io.print_output("Could not match pending voter emails to group member IDs.")
-                    return
-                default_msg = f"Reminder: Please submit your availability vote for Poll {active_poll.poll_id}."
-                custom_msg = self.io.prompt_string(
-                    f"Reminder Message (leave blank for default: '{default_msg}')"
-                )
-                msg = custom_msg or default_msg
-                self.io.print_output(
-                    self.group_controller.handle_send_manual_reminder(token, group_id, target_ids, msg)
-                )
-        elif choice == 4:
-            self.io.print_output(self.scheduling_controller.handle_reset_poll(token, group_id))
-        elif choice == 5:
-            if not has_poll or not active_poll:
-                self.io.print_output("No active poll exists to finalize.")
+            if pref_idx == 4:
+                self.io.print_output("Voting cancelled. Returning to poll menu.")
                 return
-            status = self.scheduling_controller.fetch_poll_status(token, active_poll.poll_id)
-            self.io.print_output(self.scheduling_controller.format_poll_details(active_poll, status))
-            suggestion_id = self.io.prompt_optional_int("Winning Suggestion Slot ID")
-            if suggestion_id is None:
-                self.io.print_output("Meeting finalization cancelled.")
-                return
-            self.io.print_output(
-                self.scheduling_controller.handle_finalize_meeting(token, group_id, suggestion_id)
+            show_result(
+                self.io,
+                self.scheduling_controller.handleCastVote(
+                    {
+                        "token": token,
+                        "pollId": poll_id,
+                        "choices": [{"suggestionId": slot["suggestionId"], "preference": pref_map[pref_idx]}],
+                    }
+                ),
+                "Vote saved.",
             )
+        self.io.print_output("All votes submitted! Returning to poll menu.")
+
+    def _show_poll_status(self, token: str, group_id: int, poll: dict | None) -> None:
+        if not poll:
+            self.io.print_output("No active poll exists for this group.")
+            return
+        ok, active_poll = self._call(lambda: self.scheduling_controller.fetchActivePoll(token, group_id))
+        if not ok or active_poll is None:
+            self.io.print_output("No active poll exists for this group.")
+            return
+        ok, status = self._call(lambda: self.scheduling_controller.fetchPollStatus(token, active_poll.pollId))
+        if not ok:
+            return
+        self.io.print_output(self.scheduling_controller.formatPollDetails(active_poll, status))
+        show_result(self.io, self.scheduling_controller.handleGetPollStatus({"token": token, "groupId": group_id}))
+
+        pending_emails = [member["email"] for member in status.get("unvotedMembers", [])]
+        if not pending_emails:
+            return
+        follow_choice = self.io.prompt_choice(["Send Email Reminder to Pending Voters", "Back"])
+        if follow_choice != 1:
+            return
+        ok, members = self._call(lambda: self.membership_controller.fetchGroupMembers(token, group_id))
+        if not ok:
+            return
+        target_ids = [member.userId for member in members if member.email in pending_emails]
+        if not target_ids:
+            self.io.print_output("Could not match pending voter emails to group member IDs.")
+            return
+        default_msg = f"Reminder: Please submit your availability vote for Poll {active_poll.pollId}."
+        custom_msg = self.io.prompt_string(f"Reminder Message (leave blank for default: '{default_msg}')")
+        show_result(
+            self.io,
+            self.group_controller.handleSendManualReminder(
+                {
+                    "token": token,
+                    "groupId": group_id,
+                    "targetUserIds": target_ids,
+                    "message": custom_msg or default_msg,
+                }
+            ),
+            "Reminder sent.",
+        )
+
+    def _finalize(self, token: str, group_id: int, poll: dict | None) -> None:
+        if not poll:
+            self.io.print_output("No active poll exists to finalize.")
+            return
+        ok, active_poll = self._call(lambda: self.scheduling_controller.fetchActivePoll(token, group_id))
+        if not ok or active_poll is None:
+            self.io.print_output("No active poll exists to finalize.")
+            return
+        ok, status = self._call(lambda: self.scheduling_controller.fetchPollStatus(token, active_poll.pollId))
+        if not ok:
+            return
+        self.io.print_output(self.scheduling_controller.formatPollDetails(active_poll, status))
+        suggestion_id = self.io.prompt_optional_int("Winning Suggestion ID")
+        if suggestion_id is None:
+            self.io.print_output("Meeting finalization cancelled.")
+            return
+        show_result(
+            self.io,
+            self.scheduling_controller.handleFinalizeMeeting(
+                {"token": token, "groupId": group_id, "suggestionId": suggestion_id}
+            ),
+            "Meeting finalized.",
+        )
 
     def _handle_meetings_flow(self) -> None:
         token = self.session_state.get_token()
@@ -188,105 +241,158 @@ class SchedulingMenu(BaseMenu):
             ]
         )
         if choice == 1:
-            self.io.print_output(self.meeting_controller.handle_get_my_meetings(token))
+            show_result(self.io, self.meeting_controller.handleGetMyMeetings({"token": token}))
         elif choice == 2:
-            self.io.print_output(self.meeting_controller.handle_get_my_meetings(token))
-            meeting_id = self.io.prompt_optional_int("Meeting Slot ID")
-            if meeting_id is None:
-                self.io.print_output("Export cancelled.")
-                return
-            dest = self.io.prompt_string("Destination .ics Path (or press Enter to cancel)")
-            if not dest:
-                self.io.print_output("Export cancelled.")
-                return
-            self.io.print_output(self.meeting_controller.handle_export_ics(token, meeting_id, dest))
+            self._export_meeting(token)
         elif choice == 3:
-            meetings = self.meeting_controller.fetch_user_meetings(token)
-            if not meetings:
-                self.io.print_output("No scheduled meetings found to share.")
-                return
-            self.io.print_output(self.meeting_controller.handle_get_my_meetings(token))
-            share_scope = self.io.prompt_choice(
-                [
-                    "Share All Scheduled Meetings",
-                    "Share a Single Meeting",
-                    "Cancel",
-                ]
-            )
-            if share_scope == 1:
-                recipient = self.io.prompt_string("Recipient Email (or press Enter to cancel)")
-                if not recipient:
-                    self.io.print_output("Share cancelled.")
-                    return
-                self.io.print_output(self.meeting_controller.handle_share_all_meetings(token, recipient))
-            elif share_scope == 2:
-                meeting_id = self.io.prompt_optional_int("Meeting Slot ID")
-                if meeting_id is None:
-                    self.io.print_output("Share cancelled.")
-                    return
-                recipient = self.io.prompt_string("Recipient Email (or press Enter to cancel)")
-                if not recipient:
-                    self.io.print_output("Share cancelled.")
-                    return
-                self.io.print_output(self.meeting_controller.handle_share_meeting(token, meeting_id, recipient))
+            self._share_meetings(token)
         elif choice == 4:
-            self.io.print_output(self.meeting_controller.handle_get_my_meetings(token))
-            meeting_id = self.io.prompt_optional_int("Meeting Slot ID")
-            if meeting_id is None:
-                self.io.print_output("Reminder setup cancelled.")
-                return
-            remind_at = self.io.prompt_optional_date_time("Reminder Date & Time")
-            self.io.print_output(self.meeting_controller.handle_set_reminder(token, meeting_id, remind_at))
-
+            self._set_reminder(token)
         elif choice == 5:
             self._handle_report_conflict_flow(token)
         elif choice == 6:
             self._handle_cancel_meeting_flow(token)
-    
+
+    def _export_meeting(self, token: str) -> None:
+        show_result(self.io, self.meeting_controller.handleGetMyMeetings({"token": token}))
+        meeting_id = self.io.prompt_optional_int("Meeting ID")
+        if meeting_id is None:
+            self.io.print_output("Export cancelled.")
+            return
+        dest = self.io.prompt_string("Destination .ics Path (or press Enter to cancel)")
+        if not dest:
+            self.io.print_output("Export cancelled.")
+            return
+        result = self.meeting_controller.handleExportIcs({"token": token, "meetingId": meeting_id})
+        if result.status != Response.OK:
+            self.io.print_output(result.message or result.status)
+            return
+        try:
+            Path(dest).write_bytes(result.data["content"])
+        except OSError as error:
+            self.io.print_output(str(error))
+            return
+        self.io.print_output(f"Saved {result.data['fileName']} to {dest}.")
+
+    def _share_meetings(self, token: str) -> None:
+        ok, meetings = self._call(lambda: self.meeting_controller.fetchUserMeetings(token))
+        if not ok:
+            return
+        if not meetings:
+            self.io.print_output("No scheduled meetings found to share.")
+            return
+        show_result(self.io, self.meeting_controller.handleGetMyMeetings({"token": token}))
+        share_scope = self.io.prompt_choice(
+            [
+                "Share All Scheduled Meetings",
+                "Share a Single Meeting",
+                "Cancel",
+            ]
+        )
+        if share_scope == 3:
+            self.io.print_output("Share cancelled.")
+            return
+        if share_scope == 2:
+            meeting_id = self.io.prompt_optional_int("Meeting ID")
+            if meeting_id is None:
+                self.io.print_output("Share cancelled.")
+                return
+        else:
+            meeting_id = None
+        recipient = self.io.prompt_string("Recipient Email (or press Enter to cancel)")
+        if not recipient:
+            self.io.print_output("Share cancelled.")
+            return
+        if share_scope == 1:
+            show_result(
+                self.io,
+                self.meeting_controller.handleShareAllMeetings({"token": token, "email": recipient}),
+                "Meetings shared.",
+            )
+        else:
+            show_result(
+                self.io,
+                self.meeting_controller.handleShareMeeting(
+                    {"token": token, "meetingId": meeting_id, "email": recipient}
+                ),
+                "Meeting shared.",
+            )
+
+    def _set_reminder(self, token: str) -> None:
+        show_result(self.io, self.meeting_controller.handleGetMyMeetings({"token": token}))
+        meeting_id = self.io.prompt_optional_int("Meeting ID")
+        if meeting_id is None:
+            self.io.print_output("Reminder setup cancelled.")
+            return
+        remind_at = self.io.prompt_optional_date_time("Reminder Date & Time")
+        if remind_at is None:
+            self.io.print_output("Reminder setup cancelled.")
+            return
+        show_result(
+            self.io,
+            self.meeting_controller.handleSetReminder(
+                {"token": token, "meetingId": meeting_id, "sendAt": remind_at}
+            ),
+            "Reminder set.",
+        )
+
     def _handle_report_conflict_flow(self, token: str) -> None:
         group_id = self._ensure_active_group(token, self.group_controller)
         if group_id is None:
             return
 
-        meetings = self.meeting_controller.fetch_user_meetings(token)
+        ok, meetings = self._call(lambda: self.meeting_controller.fetchUserMeetings(token))
+        if not ok:
+            return
         if not meetings:
             self.io.print_output("No scheduled meetings found to report a conflict for.")
             return
 
-        self.io.print_output(self.meeting_controller.handle_get_my_meetings(token))
-        meeting_id = self.io.prompt_optional_int("Meeting Slot ID with conflict")
-        if not any(m.slot_id == meeting_id for m in meetings):
-            self.io.print_output(f"Meeting Slot ID {meeting_id} does not exist.")
+        show_result(self.io, self.meeting_controller.handleGetMyMeetings({"token": token}))
+        meeting_id = self.io.prompt_optional_int("Meeting ID with conflict")
+        if meeting_id is None:
+            self.io.print_output("Conflict report cancelled.")
+            return
+        if not any(meeting.meetingId == meeting_id for meeting in meetings):
+            self.io.print_output(f"Meeting ID {meeting_id} does not exist.")
             return
 
-        members = self.membership_controller.fetch_group_members(token, group_id)
-        target_ids = [m.user_id for m in members]
-        message = self.io.prompt_string("Conflict Reason / Message")
-        self.io.print_output(
-            self.group_controller.handle_report_conflict(token, group_id, meeting_id, target_ids, message)
+        reason = self.io.prompt_string("Conflict Reason / Message")
+        show_result(
+            self.io,
+            self.group_controller.handleReportConflict(
+                {"token": token, "meetingId": meeting_id, "reason": reason}
+            ),
+            "Conflict reported.",
         )
-    
+
     def _handle_cancel_meeting_flow(self, token: str) -> None:
         group_id = self._ensure_active_group(token, self.group_controller)
         if group_id is None:
             return
 
-        meetings = self.meeting_controller.fetch_user_meetings(token)
+        ok, meetings = self._call(lambda: self.meeting_controller.fetchUserMeetings(token))
+        if not ok:
+            return
         if not meetings:
             self.io.print_output("No scheduled meetings found to cancel.")
             return
 
-        self.io.print_output(self.meeting_controller.handle_get_my_meetings(token))
-        meeting_id = self.io.prompt_optional_int("Meeting Slot ID to cancel")
-        target_meeting = next((m for m in meetings if m.slot_id == meeting_id), None)
-        if not target_meeting:
-            self.io.print_output(f"Meeting Slot ID {meeting_id} does not exist.")
+        show_result(self.io, self.meeting_controller.handleGetMyMeetings({"token": token}))
+        meeting_id = self.io.prompt_optional_int("Meeting ID to cancel")
+        if meeting_id is None:
+            self.io.print_output("Meeting cancellation aborted.")
+            return
+        target_meeting = next((meeting for meeting in meetings if meeting.meetingId == meeting_id), None)
+        if target_meeting is None:
+            self.io.print_output(f"Meeting ID {meeting_id} does not exist.")
             return
 
-        self.io.print_output(
-            f"WARNING: You are about to cancel Meeting [Slot ID: {target_meeting.slot_id}] "
-            f"({target_meeting.start_time} to {target_meeting.end_time})."
-        )
+        when = target_meeting.meetingName
+        if target_meeting.scheduledSlots:
+            slot = target_meeting.scheduledSlots[0]
+            when = f"{when} ({slot.startTime} to {slot.endTime})"
+        self.io.print_output(f"WARNING: You are about to cancel Meeting [ID: {target_meeting.meetingId}] {when}.")
         confirm = self.io.prompt_choice(
             [
                 "Yes, cancel this meeting",
@@ -297,6 +403,8 @@ class SchedulingMenu(BaseMenu):
             self.io.print_output("Meeting cancellation aborted.")
             return
 
-        self.io.print_output(
-            self.group_controller.handle_cancel_meeting(token, group_id, meeting_id)
+        show_result(
+            self.io,
+            self.group_controller.handleCancelMeeting({"token": token, "meetingId": meeting_id}),
+            "Meeting cancelled.",
         )

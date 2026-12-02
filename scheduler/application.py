@@ -14,16 +14,13 @@ import os
 from typing import Optional
 
 from scheduler.controllers.auth_controller import AuthController
-from scheduler.controllers.availability_controller import AvailabilityController
 from scheduler.controllers.group_controller import GroupController
 from scheduler.controllers.group_file_controller import GroupFileController
 from scheduler.controllers.meeting_controller import MeetingController
 from scheduler.controllers.membership_controller import MembershipController
-from scheduler.controllers.notification_controller import NotificationController
 from scheduler.controllers.password_recovery_controller import PasswordRecoveryController
 from scheduler.controllers.scheduling_controller import SchedulingController
 from scheduler.controllers.user_controller import UserController
-from scheduler.controllers.vote_controller import VoteController
 from scheduler.domain.meeting_generator import MeetingGenerator
 from scheduler.infrastructure.auth_email_template_factory import AuthEmailTemplateFactory
 from scheduler.infrastructure.database import Database
@@ -45,18 +42,13 @@ from scheduler.repositories.scheduled_meeting_repository import ScheduledMeeting
 from scheduler.repositories.user_repository import UserRepository
 from scheduler.repositories.vote_repository import VoteRepository
 from scheduler.services.authentication_service import AuthenticationService
-from scheduler.services.availability_service import AvailabilityService
-from scheduler.services.conflict_reporting_service import ConflictReportingService
 from scheduler.services.group_membership_service import GroupMembershipService
 from scheduler.services.group_file_service import GroupFileService
-from scheduler.services.group_notification_service import GroupNotificationService
 from scheduler.services.group_service import GroupService
-from scheduler.services.meeting_finalization_service import MeetingFinalizationService
 from scheduler.services.meeting_retrieval_service import MeetingRetrievalService
 from scheduler.services.meeting_suggestion_service import MeetingSuggestionService
 from scheduler.services.password_recovery_service import PasswordRecoveryService
 from scheduler.services.user_service import UserService
-from scheduler.services.voting_service import VotingService
 
 
 class Application:
@@ -72,12 +64,9 @@ class Application:
         self.groupController = None
         self.membershipController = None
         self.groupFileController = None
-        self.availabilityController = None
         self.schedulingController = None
-        self.voteController = None
         self.meetingController = None
-        self.notificationController = None
-        self.groupNotificationService = None
+        self.meetingRetrievalService = None
         self._reminderThread = None
         self._reminderStop = threading.Event()        
 
@@ -104,7 +93,8 @@ class Application:
         # wait returns True once stop is set, which ends the loop
         while not self._reminderStop.is_set():
             try:
-                self.groupNotificationService.deliverDueReminders(datetime.now())
+                if self.meetingRetrievalService is not None:
+                    self.meetingRetrievalService.processDueReminders(datetime.now())
             except Exception:
                 # One bad run must not kill the loop, but it should be visible
                 logging.getLogger(__name__).exception("Reminder loop failed")
@@ -133,47 +123,56 @@ def buildApplication(database: Database, secretKey: str, mailHost: Optional[str]
     voteRepo = VoteRepository(database)
     meetingRepo = ScheduledMeetingRepository(database)
     notificationRepo = NotificationRepository(database)
-    retrievalService = MeetingRetrievalService(meetingRepo, emailService, icsExporter)
-    conflictService = ConflictReportingService(
-        emailService, SchedulingEmailTemplateFactory(), retrievalService, groupRepo
-    )    
+    retrievalService = MeetingRetrievalService(
+        meetingRepo, emailService, icsExporter, notificationRepo, userRepo
+    )
 
     authTemplateFactory = AuthEmailTemplateFactory()
-    userService = UserService(userRepo, hasher, emailService, authTemplateFactory)
+    groupTemplateFactory = GroupEmailTemplateFactory()
+    userService = UserService(
+        userRepo, hasher, emailService, authTemplateFactory, scheduleRepo=scheduleRepo, parser=IcsParser()
+    )
     authService = AuthenticationService(userRepo, sessionManager, hasher)
     passwordRecoveryService = PasswordRecoveryService(
         userRepo, resetTokenProvider, emailService, authTemplateFactory, hasher
     )
     storageDirectory = os.environ.get("GROUP_FILE_DIR", "data/group-files")
     fileService = GroupFileService(fileRepo, groupRepo, storageDirectory)
-    groupService = GroupService(groupRepo, fileService)
+    groupService = GroupService(
+        groupRepo,
+        fileService,
+        emailService=emailService,
+        reminderTemplateFactory=groupTemplateFactory,
+        meetingRepo=meetingRepo,
+        retrievalService=retrievalService,
+        conflictTemplateFactory=SchedulingEmailTemplateFactory(),
+    )
     membershipService = GroupMembershipService(
         groupRepo,
         inviteRepo,
         userRepo,
         emailService,
-        GroupEmailTemplateFactory(),
+        groupTemplateFactory,
     )
-    availabilityService = AvailabilityService(scheduleRepo, IcsParser())
-    notificationService = GroupNotificationService(
-        emailService, groupRepo, GroupEmailTemplateFactory(), notificationRepo, meetingRepo, userRepo
+    suggestionService = MeetingSuggestionService(
+        MeetingGenerator(),
+        pollRepo,
+        scheduleRepo,
+        groupRepo,
+        voteRepo=voteRepo,
+        meetingRepo=meetingRepo,
+        groupService=groupService,
     )
-    suggestionService = MeetingSuggestionService(MeetingGenerator(), pollRepo, scheduleRepo, groupRepo)
-    votingService = VotingService(voteRepo, pollRepo, groupRepo)
-    finalizationService = MeetingFinalizationService(meetingRepo, pollRepo, notificationService, groupRepo)
 
     app = Application(database, sessionManager, mailHost)
     app.emailService = emailService
+    app.meetingRetrievalService = retrievalService
     app.userController = UserController(userService, authService, sessionManager)
     app.authController = AuthController(authService)
     app.passwordRecoveryController = PasswordRecoveryController(passwordRecoveryService)
     app.groupController = GroupController(groupService, authService)
     app.membershipController = MembershipController(membershipService, authService)
     app.groupFileController = GroupFileController(fileService, authService)
-    app.availabilityController = AvailabilityController(availabilityService, authService)
-    app.schedulingController = SchedulingController(suggestionService, finalizationService, authService)
-    app.voteController = VoteController(votingService, authService)
-    app.meetingController = MeetingController(retrievalService, conflictService, icsExporter, authService)
-    app.notificationController = NotificationController(notificationService, authService)
-    app.groupNotificationService = notificationService
+    app.schedulingController = SchedulingController(suggestionService, authService)
+    app.meetingController = MeetingController(retrievalService, authService)
     return app

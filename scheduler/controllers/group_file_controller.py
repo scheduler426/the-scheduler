@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from scheduler.controllers.response import Response, respond
+from scheduler.domain.group_file import GroupFile
 from scheduler.services.authentication_service import AuthenticationService
 from scheduler.services.group_file_service import GroupFileService
 
@@ -16,6 +17,18 @@ class GroupFileController:
 
     def handleUploadFile(self, request: dict) -> Response:
         return respond(lambda: self._uploadFile(request))
+
+    def handleListFiles(self, request: dict) -> Response:
+        return respond(lambda: self._listFiles(request))
+
+    def handleGetGroupFiles(self, request: dict) -> Response:
+        """Same result as handleListFiles. This is the name the class diagram uses."""
+        return self.handleListFiles(request)
+
+    def fetchGroupFiles(self, token: str, groupId: int) -> list[GroupFile]:
+        """Return the files stored on a group for a signed-in member."""
+        session = self._authService.requireSession(token)
+        return self._fileService.listGroupFiles(groupId, session.userId)
 
     def handleDownloadFile(self, request: dict) -> Response:
         return respond(lambda: self._downloadFile(request))
@@ -33,6 +46,14 @@ class GroupFileController:
         fileBytes = self._required(request, "fileBytes")
         fileId = self._fileService.attachFileToGroup(groupId, fileName, fileBytes, session.userId)
         return {"fileId": fileId, "fileName": fileName}
+
+    def _listFiles(self, request: dict) -> list[dict]:
+        session = self._authService.requireSession(request.get("token"))
+        groupId = self._required(request, "groupId")
+        return [
+            {"fileId": f.fileId, "fileName": f.fileName, "uploadedAt": f.uploadedAt}
+            for f in self._fileService.listGroupFiles(groupId, session.userId)
+        ]
 
     def _downloadFile(self, request: dict) -> dict:
         session = self._authService.requireSession(request.get("token"))

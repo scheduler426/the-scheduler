@@ -1,4 +1,4 @@
-"""Creates an account, updates its profile, changes its password, and deletes it.
+"""Creates an account, updates its profile, changes its password, deletes it, and stores availability.
 
 UserRepository stores the user. PasswordHasher hashes the password on
 register and checks it before delete. deleteUserAccount then asks the
@@ -9,10 +9,18 @@ EmailService. This service does not log the user in.
 
 from __future__ import annotations
 
+from datetime import datetime
+from typing import Iterable
+
+from scheduler.domain.availability_schedule import AvailabilitySchedule
+from scheduler.domain.calendar_parser import CalendarParser
+from scheduler.domain.external_calendar_file import ExternalCalendarFile
+from scheduler.domain.time_slot import TimeSlot
 from scheduler.domain.user import User
 from scheduler.infrastructure.auth_email_template_factory import AuthEmailTemplateFactory
 from scheduler.infrastructure.email_service import EmailService, MailDeliveryError
 from scheduler.infrastructure.password_hasher import PasswordHasher
+from scheduler.repositories.availability_schedule_repository import AvailabilityScheduleRepository
 from scheduler.repositories.user_repository import UserRepository
 
 
@@ -29,11 +37,15 @@ class UserService:
         hasher: PasswordHasher,
         emailService: EmailService,
         templateFactory: AuthEmailTemplateFactory,
+        scheduleRepo: AvailabilityScheduleRepository | None = None,
+        parser: CalendarParser | None = None,
     ):
         self._userRepo = userRepo
         self._hasher = hasher
         self._emailService = emailService
         self._templateFactory = templateFactory
+        self._scheduleRepo = scheduleRepo
+        self._parser = parser
 
     def registerUser(self, email: str, password: str, firstName: str, lastName: str) -> User:
         """Store a new user, email a confirmation, and return the saved row. The password is stored as a hash.
@@ -78,6 +90,40 @@ class UserService:
         self._userRepo.save(
             User(userId, user.email, self._hasher.hash(newPassword), user.firstName, user.lastName, user.allowEmailReminders)
         )
+
+    def getUserById(self, userId: int) -> User:
+        """Return the account, or raise LookupError when it does not exist."""
+        return self._requireUser(userId)
+
+    def getAvailabilitySchedule(self, userId: int) -> AvailabilitySchedule:
+        """Return the user's saved free slots. An unknown user still gets an empty schedule."""
+        if self._scheduleRepo is None:
+            raise RuntimeError("AvailabilityScheduleRepository is required to read a schedule")
+        return self._scheduleRepo.findByUserId(userId)
+
+    def getUserAvailability(self, userId: int) -> AvailabilitySchedule:
+        """Same schedule as getAvailabilitySchedule. Kept so existing callers do not change."""
+        return self.getAvailabilitySchedule(userId)
+
+    def saveManualSchedule(self, userId: int, slots: Iterable[TimeSlot]) -> None:
+        """Replace the user's free slots with slots."""
+        if self._scheduleRepo is None:
+            raise RuntimeError("AvailabilityScheduleRepository is required to save a schedule")
+        self._scheduleRepo.save(AvailabilitySchedule(userId, slots))
+
+    def importIcsCalendar(self, userId: int, fileName: str, rawFileBytes: bytes) -> None:
+        """Replace the user's slots with the events in a calendar file.
+
+        fileName is kept with the bytes so the stored file has a name. Nothing
+        is saved when the bytes are not a calendar.
+        """
+        if self._scheduleRepo is None or self._parser is None:
+            raise RuntimeError("A schedule repository and calendar parser are required to import a calendar")
+        file = ExternalCalendarFile(fileName, len(rawFileBytes), rawFileBytes, datetime.now())
+        if not self._parser.validateFormat(file.fileContent):
+            raise ValueError("The file is not a valid calendar")
+        slots = self._parser.parseToSlots(file.fileContent)
+        self._scheduleRepo.save(AvailabilitySchedule(userId, slots))
 
     def deleteUserAccount(self, userId: int, password: str) -> None:
         """Delete the account after the password matches. Open sessions are left in place."""

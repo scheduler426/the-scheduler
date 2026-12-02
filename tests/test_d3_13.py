@@ -47,7 +47,7 @@ def statuses(app):
 def test_set_reminder_is_ok():
     app, token1, id1, scheduledId, _ = setup()
     sendAt = datetime.now() + timedelta(minutes=1)
-    r = app.notificationController.handleSetMeetingReminder(
+    r = app.meetingController.handleSetReminder(
         {"token": token1, "meetingId": scheduledId, "sendAt": sendAt}
     )
     assert r.status == "ok"
@@ -59,18 +59,18 @@ def test_set_reminder_is_ok():
 def test_delivery_waits_for_the_time_then_sends(capsys):
     app, token1, id1, scheduledId, _ = setup()
     sendAt = datetime.now() + timedelta(minutes=1)
-    app.notificationController.handleSetMeetingReminder(
+    app.meetingController.handleSetReminder(
         {"token": token1, "meetingId": scheduledId, "sendAt": sendAt}
     )
     capsys.readouterr()  # drop the welcome email
 
     # Before the time: nothing is sent
-    app.groupNotificationService.deliverDueReminders(sendAt - timedelta(seconds=30))
+    app.meetingRetrievalService.processDueReminders(sendAt - timedelta(seconds=30))
     assert capsys.readouterr().out == ""
     assert statuses(app) == ["scheduled"]
 
     # After the time: one reminder goes out and the row is sent
-    app.groupNotificationService.deliverDueReminders(sendAt + timedelta(seconds=1))
+    app.meetingRetrievalService.processDueReminders(sendAt + timedelta(seconds=1))
     out = capsys.readouterr().out
     assert out.count("Subject: Meeting reminder") == 1
     assert "To: user1@ilstu.edu" in out
@@ -78,26 +78,26 @@ def test_delivery_waits_for_the_time_then_sends(capsys):
     assert statuses(app) == ["sent"]
 
     # Running again sends nothing more
-    app.groupNotificationService.deliverDueReminders(sendAt + timedelta(minutes=5))
+    app.meetingRetrievalService.processDueReminders(sendAt + timedelta(minutes=5))
     assert capsys.readouterr().out == ""
 
 
 def test_reminders_off_marks_sent_without_email(capsys):
     app, token1, id1, scheduledId, _ = setup()
     sendAt = datetime.now() + timedelta(minutes=1)
-    app.notificationController.handleSetMeetingReminder(
+    app.meetingController.handleSetReminder(
         {"token": token1, "meetingId": scheduledId, "sendAt": sendAt}
     )
     app.database.sql("UPDATE users SET allowEmailReminders = FALSE WHERE userId = ?", [id1])
     capsys.readouterr()
-    app.groupNotificationService.deliverDueReminders(sendAt + timedelta(seconds=1))
+    app.meetingRetrievalService.processDueReminders(sendAt + timedelta(seconds=1))
     assert capsys.readouterr().out == ""
     assert statuses(app) == ["sent"]
 
 
 def test_past_time_is_invalid():
     app, token1, id1, scheduledId, _ = setup()
-    r = app.notificationController.handleSetMeetingReminder(
+    r = app.meetingController.handleSetReminder(
         {"token": token1, "meetingId": scheduledId, "sendAt": datetime.now() - timedelta(minutes=1)}
     )
     assert r.status == "invalid"
@@ -106,7 +106,7 @@ def test_past_time_is_invalid():
 
 def test_cancelled_meeting_is_not_found():
     app, token1, id1, _, cancelledId = setup()
-    r = app.notificationController.handleSetMeetingReminder(
+    r = app.meetingController.handleSetReminder(
         {"token": token1, "meetingId": cancelledId, "sendAt": datetime.now() + timedelta(minutes=1)}
     )
     assert r.status == "notFound"
@@ -115,7 +115,7 @@ def test_cancelled_meeting_is_not_found():
 def test_several_reminders_for_one_meeting_are_allowed():
     app, token1, id1, scheduledId, _ = setup()
     for minutes in (1, 2):
-        r = app.notificationController.handleSetMeetingReminder(
+        r = app.meetingController.handleSetReminder(
             {"token": token1, "meetingId": scheduledId, "sendAt": datetime.now() + timedelta(minutes=minutes)}
         )
         assert r.status == "ok"
@@ -124,7 +124,7 @@ def test_several_reminders_for_one_meeting_are_allowed():
 
 def test_no_token_is_unauthenticated():
     app, token1, id1, scheduledId, _ = setup()
-    r = app.notificationController.handleSetMeetingReminder(
+    r = app.meetingController.handleSetReminder(
         {"meetingId": scheduledId, "sendAt": datetime.now() + timedelta(minutes=1)}
     )
     assert r.status == "unauthenticated"
@@ -132,7 +132,7 @@ def test_no_token_is_unauthenticated():
 def test_failed_send_stays_scheduled():
     app, token1, id1, scheduledId, _ = setup()
     sendAt = datetime.now() + timedelta(minutes=1)
-    app.notificationController.handleSetMeetingReminder(
+    app.meetingController.handleSetReminder(
         {"token": token1, "meetingId": scheduledId, "sendAt": sendAt}
     )
 
@@ -140,15 +140,15 @@ def test_failed_send_stays_scheduled():
     def failingSend(to, subject, body):
         raise MailDeliveryError("SMTP host is not reachable")
 
-    app.groupNotificationService._emailService.sendEmail = failingSend
+    app.meetingRetrievalService._emailService.sendEmail = failingSend
 
     # The run must not crash, and the reminder must stay scheduled
-    app.groupNotificationService.deliverDueReminders(sendAt + timedelta(seconds=1))
+    app.meetingRetrievalService.processDueReminders(sendAt + timedelta(seconds=1))
     assert statuses(app) == ["scheduled"]
 
     # A later run with a working mail host sends it and marks it sent
     sent = []
-    app.groupNotificationService._emailService.sendEmail = lambda to, subject, body: sent.append(to)
-    app.groupNotificationService.deliverDueReminders(sendAt + timedelta(minutes=1))
+    app.meetingRetrievalService._emailService.sendEmail = lambda to, subject, body: sent.append(to)
+    app.meetingRetrievalService.processDueReminders(sendAt + timedelta(minutes=1))
     assert sent == ["user1@ilstu.edu"]
     assert statuses(app) == ["sent"]

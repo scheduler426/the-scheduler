@@ -17,7 +17,7 @@ def makeApp():
         {"email": "ada@ilstu.edu", "password": "secret12", "firstName": "Ada", "lastName": "Lovelace"}
     )
     token = app.authController.handleLogin({"email": "ada@ilstu.edu", "password": "secret12"}).data["token"]
-    return app.availabilityController, token
+    return app.userController, token
 
 
 def test_update_then_get():

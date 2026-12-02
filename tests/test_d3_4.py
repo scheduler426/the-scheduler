@@ -65,7 +65,7 @@ CHOICES = [
 
 def test_vote_is_stored_as_yes_and_maybe():
     app, groupId, pollId, token1, id1, id2, _ = setup()
-    r = app.voteController.handleCastVote({"token": token1, "pollId": pollId, "choices": CHOICES})
+    r = app.schedulingController.handleCastVote({"token": token1, "pollId": pollId, "choices": CHOICES})
     assert r.status == "ok"
     stored = {v.suggestionId: v.votePreference for v in VoteRepository(app.database).findByPollAndUser(pollId, id1)}
     assert stored == {1: "yes", 2: "maybe"}
@@ -73,8 +73,8 @@ def test_vote_is_stored_as_yes_and_maybe():
 
 def test_poll_status_after_voting():
     app, groupId, pollId, token1, id1, id2, _ = setup()
-    app.voteController.handleCastVote({"token": token1, "pollId": pollId, "choices": CHOICES})
-    r = app.voteController.handleGetPollStatus({"token": token1, "groupId": groupId})
+    app.schedulingController.handleCastVote({"token": token1, "pollId": pollId, "choices": CHOICES})
+    r = app.schedulingController.handleGetPollStatus({"token": token1, "groupId": groupId})
     assert r.status == "ok"
     voted = [getattr(u, "userId", u) for u in r.data["alreadyVoted"]]
     assert id1 in voted
@@ -86,8 +86,8 @@ def test_poll_status_after_voting():
 
 def test_changing_a_vote_updates_the_same_row():
     app, groupId, pollId, token1, id1, id2, _ = setup()
-    app.voteController.handleCastVote({"token": token1, "pollId": pollId, "choices": CHOICES})
-    r = app.voteController.handleCastVote(
+    app.schedulingController.handleCastVote({"token": token1, "pollId": pollId, "choices": CHOICES})
+    r = app.schedulingController.handleCastVote(
         {"token": token1, "pollId": pollId, "choices": [{"suggestionId": 1, "preference": "Can't make it"}]}
     )
     assert r.status == "ok"
@@ -99,7 +99,7 @@ def test_changing_a_vote_updates_the_same_row():
 
 def test_bad_label_is_invalid():
     app, groupId, pollId, token1, *_ = setup()
-    r = app.voteController.handleCastVote(
+    r = app.schedulingController.handleCastVote(
         {"token": token1, "pollId": pollId, "choices": [{"suggestionId": 1, "preference": "sure"}]}
     )
     assert r.status == "invalid"
@@ -107,9 +107,9 @@ def test_bad_label_is_invalid():
 
 def test_non_member_is_forbidden():
     app, groupId, pollId, token1, id1, id2, outsiderToken = setup()
-    r = app.voteController.handleCastVote({"token": outsiderToken, "pollId": pollId, "choices": CHOICES})
+    r = app.schedulingController.handleCastVote({"token": outsiderToken, "pollId": pollId, "choices": CHOICES})
     assert r.status == "forbidden"
-    r = app.voteController.handleGetPollStatus({"token": outsiderToken, "groupId": groupId})
+    r = app.schedulingController.handleGetPollStatus({"token": outsiderToken, "groupId": groupId})
     assert r.status == "forbidden"
 
 
@@ -117,11 +117,11 @@ def test_group_with_no_poll_is_not_found():
     app = makeApp()
     token1, id1 = makeUser(app, 1)
     groupId = makeGroup(app, id1, [])
-    r = app.voteController.handleGetPollStatus({"token": token1, "groupId": groupId})
+    r = app.schedulingController.handleGetPollStatus({"token": token1, "groupId": groupId})
     assert r.status == "notFound"
 
 
 def test_no_token_is_unauthenticated():
     app, groupId, pollId, *_ = setup()
-    assert app.voteController.handleCastVote({"pollId": pollId, "choices": CHOICES}).status == "unauthenticated"
-    assert app.voteController.handleGetPollStatus({"groupId": groupId}).status == "unauthenticated"
+    assert app.schedulingController.handleCastVote({"pollId": pollId, "choices": CHOICES}).status == "unauthenticated"
+    assert app.schedulingController.handleGetPollStatus({"groupId": groupId}).status == "unauthenticated"

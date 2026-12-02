@@ -6,7 +6,11 @@ from scheduler.application import buildApplication
 from scheduler.infrastructure.duckdb_connection import DuckDBConnection
 from scheduler.infrastructure.ics_parser import IcsParser
 from scheduler.repositories.availability_schedule_repository import AvailabilityScheduleRepository
-from scheduler.services.availability_service import AvailabilityService
+from scheduler.infrastructure.auth_email_template_factory import AuthEmailTemplateFactory
+from scheduler.infrastructure.email_service import EmailService
+from scheduler.infrastructure.password_hasher import PasswordHasher
+from scheduler.repositories.user_repository import UserRepository
+from scheduler.services.user_service import UserService
 
 ICS = (b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\n"
        b"DTSTART:20261103T150000Z\r\nDTEND:20261103T160000Z\r\n"
@@ -21,7 +25,14 @@ def makeService():
     )
     token = app.authController.handleLogin({"email": "ada@ilstu.edu", "password": "secret12"}).data["token"]
     userId = app.sessionManager.getSession(token).userId
-    return AvailabilityService(AvailabilityScheduleRepository(db), IcsParser()), userId
+    return UserService(
+        UserRepository(db),
+        PasswordHasher(),
+        EmailService(host="console"),
+        AuthEmailTemplateFactory(),
+        scheduleRepo=AvailabilityScheduleRepository(db),
+        parser=IcsParser(),
+    ), userId
 
 
 def test_parse_one_event():
@@ -73,3 +84,20 @@ def test_folded_line_and_missing_dtend():
     slots = IcsParser().parseToSlots(ics)
     assert len(slots) == 1
     assert slots[0].endTime.hour == 16
+
+
+def test_duration_sets_the_end_when_dtend_is_missing():
+    ics = (
+        b"BEGIN:VCALENDAR\r\n"
+        b"BEGIN:VEVENT\r\n"
+        b"DTSTART;TZID=America/Chicago:20260817T140000\r\n"
+        b"DURATION:PT1H15M\r\n"
+        b"END:VEVENT\r\n"
+        b"END:VCALENDAR\r\n"
+    )
+    slots = IcsParser().parseToSlots(ics)
+    assert len(slots) == 1
+    assert slots[0].startTime.hour == 14
+    assert slots[0].startTime.minute == 0
+    assert slots[0].endTime.hour == 15
+    assert slots[0].endTime.minute == 15

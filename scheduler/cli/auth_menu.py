@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from scheduler.cli.base_menu import BaseMenu
 from scheduler.cli.console_io import ConsoleIO
+from scheduler.cli.results import show_result
 from scheduler.cli.session_state import SessionState
 from scheduler.controllers.auth_controller import AuthController
-from scheduler.controllers.user_controller import UserController
-from scheduler.controllers.password_recovery_controller import PasswordRecoveryController
 from scheduler.controllers.membership_controller import MembershipController
+from scheduler.controllers.password_recovery_controller import PasswordRecoveryController
+from scheduler.controllers.user_controller import UserController
 
 
 class AuthMenu(BaseMenu):
@@ -52,30 +53,39 @@ class AuthMenu(BaseMenu):
     def _handle_login_flow(self) -> None:
         email = self.io.prompt_string("Email")
         password = self.io.prompt_password("Password")
-        try:
-            token = self.auth_controller.handle_login(email, password)
-            self.session_state.set_token(token)
-            self.io.print_output("Login successful!")
-        except Exception as e:
-            self.io.print_output(f"Login failed: {e}")
+        result = self.auth_controller.handleLogin({"email": email, "password": password})
+        if result.status != "ok" or not result.data:
+            self.io.print_output(result.message or "Login failed.")
+            return
+        self.session_state.set_token(result.data["token"])
+        self.io.print_output("Login successful!")
 
     def _handle_register_flow(self) -> None:
         email = self.io.prompt_string("Email")
         password = self.io.prompt_password("Password")
         first_name = self.io.prompt_string("First Name")
         last_name = self.io.prompt_string("Last Name")
-        result = self.user_controller.handle_register_user(email, password, first_name, last_name)
-        self.io.print_output(result)
+        show_result(
+            self.io,
+            self.user_controller.handleRegisterUser(
+                {"email": email, "password": password, "firstName": first_name, "lastName": last_name}
+            ),
+            "Account created.",
+        )
 
     def _handle_recovery_flow(self) -> None:
         choice = self.io.prompt_choice(["Request Reset Link", "Complete Reset with Token", "Back"])
         if choice == 1:
             email = self.io.prompt_string("Registered Email")
-            self.io.print_output(self.recovery_controller.handle_forgot_password(email))
+            show_result(self.io, self.recovery_controller.handleForgotPassword({"email": email}))
         elif choice == 2:
             reset_token = self.io.prompt_string("Reset Token")
             new_password = self.io.prompt_password("New Password")
-            self.io.print_output(self.recovery_controller.handle_reset_password(reset_token, new_password))
+            show_result(
+                self.io,
+                self.recovery_controller.handleResetPassword({"token": reset_token, "newPassword": new_password}),
+                "Password updated.",
+            )
 
     def _handle_invite_token_flow(self) -> None:
         self.io.print_output("Please log in or register an account before redeeming an invite token.")
@@ -95,6 +105,14 @@ class AuthMenu(BaseMenu):
                     return
                 token = self.session_state.get_token()
                 if action == 1:
-                    self.io.print_output(self.membership_controller.handle_accept_invite(token, invite_token))
+                    show_result(
+                        self.io,
+                        self.membership_controller.handleAcceptInvite({"token": token, "inviteToken": invite_token}),
+                        "Invitation accepted.",
+                    )
                 else:
-                    self.io.print_output(self.membership_controller.handle_decline_invite(token, invite_token))
+                    show_result(
+                        self.io,
+                        self.membership_controller.handleDeclineInvite({"token": token, "inviteToken": invite_token}),
+                        "Invitation declined.",
+                    )

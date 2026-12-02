@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import shutil
+from pathlib import Path
+
 from scheduler.cli.base_menu import BaseMenu
 from scheduler.cli.console_io import ConsoleIO
+from scheduler.cli.results import show_result
 from scheduler.cli.session_state import SessionState
 from scheduler.controllers.group_controller import GroupController
 from scheduler.controllers.group_file_controller import GroupFileController
 from scheduler.controllers.membership_controller import MembershipController
-from scheduler.controllers.notification_controller import NotificationController
+from scheduler.controllers.response import Response
 
 
 class GroupMenu(BaseMenu):
@@ -49,7 +53,7 @@ class GroupMenu(BaseMenu):
             )
             token = self.session_state.get_token()
             if choice == 1:
-                self.io.print_output(self.group_controller.handle_get_my_groups(token))
+                show_result(self.io, self.group_controller.handleGetMyGroups({"token": token}))
             elif choice == 2:
                 self._select_group(token, self.group_controller)
             elif choice == 3:
@@ -58,7 +62,13 @@ class GroupMenu(BaseMenu):
                     self.io.print_output("Group creation cancelled.")
                     continue
                 desc = self.io.prompt_string("Group Description")
-                self.io.print_output(self.group_controller.handle_create_group(token, name, desc))
+                show_result(
+                    self.io,
+                    self.group_controller.handleCreateGroup(
+                        {"token": token, "name": name, "description": desc}
+                    ),
+                    "Group created.",
+                )
             elif choice == 4:
                 group_id = self._ensure_active_group(token, self.group_controller)
                 if group_id is not None:
@@ -70,47 +80,64 @@ class GroupMenu(BaseMenu):
             elif choice == 7:
                 self._handle_files_flow()
             elif choice == 8:
-                group_id = self._ensure_active_group(token, self.group_controller)
-                if group_id is not None:
-                    self.io.print_output(self.membership_controller.handle_get_group_members(token, group_id))
-                    raw_ids = self.io.prompt_string("Target User IDs (comma-separated, or press Enter to cancel)")
-                    if not raw_ids:
-                        self.io.print_output("Email reminder cancelled.")
-                        continue
-                    target_ids = [int(x.strip()) for x in raw_ids.split(",") if x.strip().isdigit()]
-                    msg = self.io.prompt_string("Reminder Message (or press Enter to cancel)")
-                    if not msg:
-                        self.io.print_output("Email reminder cancelled.")
-                        continue
-                    self.io.print_output(
-                        self.group_controller.handle_send_manual_reminder(token, group_id, target_ids, msg)
-                    )
+                self._handle_reminder_flow(token)
             elif choice == 9:
                 return
 
+    def _handle_reminder_flow(self, token: str) -> None:
+        group_id = self._ensure_active_group(token, self.group_controller)
+        if group_id is None:
+            return
+        show_result(self.io, self.membership_controller.handleGetGroupMembers({"token": token, "groupId": group_id}))
+        raw_ids = self.io.prompt_string("Target User IDs (comma-separated, or press Enter to cancel)")
+        if not raw_ids:
+            self.io.print_output("Email reminder cancelled.")
+            return
+        target_ids = [int(part.strip()) for part in raw_ids.split(",") if part.strip().isdigit()]
+        if not target_ids:
+            self.io.print_output("No valid user ids.")
+            return
+        message = self.io.prompt_string("Reminder Message (or press Enter to cancel)")
+        if not message:
+            self.io.print_output("Email reminder cancelled.")
+            return
+        show_result(
+            self.io,
+            self.group_controller.handleSendManualReminder(
+                {"token": token, "groupId": group_id, "targetUserIds": target_ids, "message": message}
+            ),
+            "Reminder sent.",
+        )
+
     def _handle_edit_group_details(self, token: str, group_id: int) -> None:
-        groups = self.group_controller.fetch_user_groups(token)
-        current_group = next((g for g in groups if g.group_id == group_id), None)
+        ok, groups = self._call(lambda: self.group_controller.fetchUserGroups(token))
+        if not ok:
+            return
+        current_group = next((group for group in groups if group.groupId == group_id), None)
         if not current_group:
             self.io.print_output(f"Group ID {group_id} does not exist or you do not have access to it.")
             return
 
         self.io.print_output(
             "Current Group Details:\n"
-            f"  Group ID:    {current_group.group_id}\n"
-            f"  Group Name:  {current_group.group_name}\n"
+            f"  Group ID:    {current_group.groupId}\n"
+            f"  Group Name:  {current_group.groupName}\n"
             f"  Description: {current_group.description or '(None)'}"
         )
         self.io.print_output("Enter new values below, or leave blank (press Enter) to keep existing data.")
-        name_input = self.io.prompt_string(f"Group Name [{current_group.group_name}]")
+        name_input = self.io.prompt_string(f"Group Name [{current_group.groupName}]")
         desc_input = self.io.prompt_string(f"Group Description [{current_group.description or 'None'}]")
 
-        updated_name = name_input or current_group.group_name
+        updated_name = name_input or current_group.groupName
         updated_desc = desc_input if desc_input != "" else current_group.description
 
-        result = self.group_controller.handle_edit_group(token, group_id, updated_name, updated_desc)
-        self.io.print_output(result)
-        if "updated" in result.lower() and self.session_state.get_active_group_id() == group_id:
+        if show_result(
+            self.io,
+            self.group_controller.handleEditGroup(
+                {"token": token, "groupId": group_id, "name": updated_name, "description": updated_desc}
+            ),
+            "Group updated.",
+        ) and self.session_state.get_active_group_id() == group_id:
             self.session_state.set_active_group_id(group_id, updated_name)
 
     def _handle_members_flow(self) -> None:
@@ -119,7 +146,7 @@ class GroupMenu(BaseMenu):
         if group_id is None:
             return
 
-        self.io.print_output(self.membership_controller.handle_get_group_members(token, group_id))
+        show_result(self.io, self.membership_controller.handleGetGroupMembers({"token": token, "groupId": group_id}))
 
         choice = self.io.prompt_choice(
             [
@@ -136,43 +163,69 @@ class GroupMenu(BaseMenu):
             if not email:
                 self.io.print_output("Invitation cancelled.")
                 return
-            self.io.print_output(self.membership_controller.handle_send_invite(token, group_id, email))
+            show_result(
+                self.io,
+                self.membership_controller.handleSendInvite(
+                    {"token": token, "groupId": group_id, "emails": [email]}
+                ),
+                "Invitation sent.",
+            )
         elif choice == 2:
             inv_token = self.io.prompt_string("Invitation Token (or press Enter to cancel)")
             if not inv_token:
                 self.io.print_output("Accept invitation cancelled.")
                 return
-            self.io.print_output(self.membership_controller.handle_accept_invite(token, inv_token))
+            show_result(
+                self.io,
+                self.membership_controller.handleAcceptInvite({"token": token, "inviteToken": inv_token}),
+                "Invitation accepted.",
+            )
         elif choice == 3:
             inv_token = self.io.prompt_string("Invitation Token (or press Enter to cancel)")
             if not inv_token:
                 self.io.print_output("Decline invitation cancelled.")
                 return
-            self.io.print_output(self.membership_controller.handle_decline_invite(token, inv_token))
+            show_result(
+                self.io,
+                self.membership_controller.handleDeclineInvite({"token": token, "inviteToken": inv_token}),
+                "Invitation declined.",
+            )
         elif choice == 4:
             target_id = self.io.prompt_optional_int("Target User ID to remove")
             if target_id is None:
                 self.io.print_output("Member removal cancelled.")
                 return
-            self.io.print_output(self.membership_controller.handle_remove_member(token, group_id, target_id))
+            show_result(
+                self.io,
+                self.membership_controller.handleRemoveMember(
+                    {"token": token, "groupId": group_id, "targetUserId": target_id}
+                ),
+                "Member removed.",
+            )
         elif choice == 5:
-            self.io.print_output(self.membership_controller.handle_leave_group(token, group_id))
-            self.session_state.set_active_group_id(None)
+            if show_result(
+                self.io,
+                self.membership_controller.handleLeaveGroup({"token": token, "groupId": group_id}),
+                "You left the group.",
+            ):
+                self.session_state.set_active_group_id(None)
 
     def _handle_delete_group_flow(self, token: str) -> None:
         group_id = self._ensure_active_group(token, self.group_controller)
         if group_id is None:
             return
 
-        groups = self.group_controller.fetch_user_groups(token)
-        target_group = next((g for g in groups if g.group_id == group_id), None)
+        ok, groups = self._call(lambda: self.group_controller.fetchUserGroups(token))
+        if not ok:
+            return
+        target_group = next((group for group in groups if group.groupId == group_id), None)
         if not target_group:
             self.io.print_output(f"Group ID {group_id} does not exist or has already been deleted.")
             self.session_state.set_active_group_id(None)
             return
 
         self.io.print_output(
-            f"WARNING: Deleting '{target_group.group_name}' (ID: {target_group.group_id}) is permanent.\n"
+            f"WARNING: Deleting '{target_group.groupName}' (ID: {target_group.groupId}) is permanent.\n"
             "All members will be dismissed and all group files, polls, and meetings will be erased."
         )
         confirm = self.io.prompt_choice(
@@ -185,9 +238,11 @@ class GroupMenu(BaseMenu):
             self.io.print_output("Group deletion cancelled.")
             return
 
-        result = self.group_controller.handle_delete_group(token, group_id)
-        self.io.print_output(result)
-        if "deleted" in result.lower():
+        if show_result(
+            self.io,
+            self.group_controller.handleDeleteGroup({"token": token, "groupId": group_id}),
+            "Group deleted.",
+        ):
             self.session_state.set_active_group_id(None)
 
     def _handle_files_flow(self) -> None:
@@ -200,36 +255,76 @@ class GroupMenu(BaseMenu):
                 ["Upload File (.txt, .pdf, .docx)", "Download File", "Delete File", "Back"]
             )
             if choice == 1:
-                path = self.io.prompt_string("Local File Path (or press Enter to cancel)")
-                if not path:
+                path_text = self.io.prompt_string("Local File Path (or press Enter to cancel)")
+                if not path_text:
                     self.io.print_output("File upload cancelled.")
                     continue
-                self.io.print_output(self.file_controller.handle_upload_file(token, group_id, path))
+                path = Path(path_text)
+                try:
+                    file_bytes = path.read_bytes()
+                except OSError as error:
+                    self.io.print_output(str(error))
+                    continue
+                show_result(
+                    self.io,
+                    self.file_controller.handleUploadFile(
+                        {
+                            "token": token,
+                            "groupId": group_id,
+                            "fileName": path.name,
+                            "fileBytes": file_bytes,
+                        }
+                    ),
+                    "File uploaded.",
+                )
             elif choice == 2:
-                files = self.file_controller.fetch_group_files(token, group_id)
-                if not files:
-                    self.io.print_output(f"No files attached to Group {group_id}.")
-                    continue
-                self.io.print_output(self.file_controller.handle_get_group_files(token, group_id))
-                file_id = self.io.prompt_optional_int("File ID to download")
-                if file_id is None:
-                    self.io.print_output("File download cancelled.")
-                    continue
-                dest = self.io.prompt_string("Destination File Path (or press Enter to cancel)")
-                if not dest:
-                    self.io.print_output("File download cancelled.")
-                    continue
-                self.io.print_output(self.file_controller.handle_download_file(token, group_id, file_id, dest))
+                self._download_file(token, group_id)
             elif choice == 3:
-                files = self.file_controller.fetch_group_files(token, group_id)
-                if not files:
-                    self.io.print_output(f"No files attached to Group {group_id}.")
-                    continue
-                self.io.print_output(self.file_controller.handle_get_group_files(token, group_id))
-                file_id = self.io.prompt_optional_int("File ID to delete")
-                if file_id is None:
-                    self.io.print_output("File deletion cancelled.")
-                    continue
-                self.io.print_output(self.file_controller.handle_delete_file(token, group_id, file_id))
+                self._delete_file(token, group_id)
             elif choice == 4:
                 return
+
+    def _download_file(self, token: str, group_id: int) -> None:
+        ok, files = self._call(lambda: self.file_controller.fetchGroupFiles(token, group_id))
+        if not ok:
+            return
+        if not files:
+            self.io.print_output(f"No files attached to Group {group_id}.")
+            return
+        show_result(self.io, self.file_controller.handleGetGroupFiles({"token": token, "groupId": group_id}))
+        file_id = self.io.prompt_optional_int("File ID to download")
+        if file_id is None:
+            self.io.print_output("File download cancelled.")
+            return
+        dest = self.io.prompt_string("Destination File Path (or press Enter to cancel)")
+        if not dest:
+            self.io.print_output("File download cancelled.")
+            return
+        result = self.file_controller.handleDownloadFile({"token": token, "fileId": file_id})
+        if result.status != Response.OK:
+            self.io.print_output(result.message or result.status)
+            return
+        try:
+            shutil.copyfile(result.data["path"], dest)
+        except OSError as error:
+            self.io.print_output(str(error))
+            return
+        self.io.print_output(f"Saved {result.data['fileName']} to {dest}.")
+
+    def _delete_file(self, token: str, group_id: int) -> None:
+        ok, files = self._call(lambda: self.file_controller.fetchGroupFiles(token, group_id))
+        if not ok:
+            return
+        if not files:
+            self.io.print_output(f"No files attached to Group {group_id}.")
+            return
+        show_result(self.io, self.file_controller.handleGetGroupFiles({"token": token, "groupId": group_id}))
+        file_id = self.io.prompt_optional_int("File ID to delete")
+        if file_id is None:
+            self.io.print_output("File deletion cancelled.")
+            return
+        show_result(
+            self.io,
+            self.file_controller.handleDeleteFile({"token": token, "fileId": file_id}),
+            "File deleted.",
+        )

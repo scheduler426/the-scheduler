@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 
 from scheduler.cli.base_menu import BaseMenu
 from scheduler.cli.console_io import ConsoleIO
+from scheduler.cli.results import show_result
 from scheduler.cli.session_state import SessionState
 from scheduler.controllers.auth_controller import AuthController
-from scheduler.controllers.availability_controller import AvailabilityController
 from scheduler.controllers.user_controller import UserController
 
 
@@ -54,16 +55,16 @@ class ProfileMenu(BaseMenu):
                 return
 
     def _handle_view_and_update_profile(self, token: str) -> None:
-        success, current_data, message = self.user_controller.handle_get_profile(token)
-        self.io.print_output(message)
-        if not success or not current_data:
+        result = self.user_controller.handleGetProfile({"token": token})
+        if not show_result(self.io, result) or not result.data:
             return
+        current_data = result.data
 
         self.io.print_output("Enter new values below, or leave blank (press Enter) to keep existing data.")
         email_input = self.io.prompt_string(f"Email [{current_data['email']}]")
-        first_name_input = self.io.prompt_string(f"First Name [{current_data['first_name']}]")
-        last_name_input = self.io.prompt_string(f"Last Name [{current_data['last_name']}]")
-        desc_input = self.io.prompt_string(f"Bio / Description [{current_data['description'] or 'None'}]")
+        first_name_input = self.io.prompt_string(f"First Name [{current_data['firstName']}]")
+        last_name_input = self.io.prompt_string(f"Last Name [{current_data['lastName']}]")
+        desc_input = self.io.prompt_string("Bio / Description (not stored)")
 
         new_password = ""
         while True:
@@ -77,15 +78,36 @@ class ProfileMenu(BaseMenu):
             self.io.print_output("Passwords do not match. Please try again or leave blank to skip.")
 
         updated_email = email_input or current_data["email"]
-        updated_first = first_name_input or current_data["first_name"]
-        updated_last = last_name_input or current_data["last_name"]
-        updated_desc = desc_input if desc_input != "" else current_data["description"]
+        updated_first = first_name_input or current_data["firstName"]
+        updated_last = last_name_input or current_data["lastName"]
+        if desc_input:
+            self.io.print_output("A profile description is not stored.")
 
-        self.io.print_output(
-            self.user_controller.handle_update_profile(
-                token, updated_email, updated_first, updated_last, updated_desc, new_password
+        if not show_result(
+            self.io,
+            self.user_controller.handleUpdateProfile(
+                {
+                    "token": token,
+                    "email": updated_email,
+                    "firstName": updated_first,
+                    "lastName": updated_last,
+                }
+            ),
+            "Profile updated.",
+        ):
+            return
+        if new_password:
+            current_password = self.io.prompt_password("Current Password (or press Enter to skip)")
+            if not current_password:
+                self.io.print_output("Password change skipped.")
+                return
+            show_result(
+                self.io,
+                self.user_controller.handleChangePassword(
+                    {"token": token, "currentPassword": current_password, "newPassword": new_password}
+                ),
+                "Password updated.",
             )
-        )
 
     def _handle_schedule_flow(self) -> None:
         token = self.session_state.get_token()
@@ -100,18 +122,28 @@ class ProfileMenu(BaseMenu):
                 ]
             )
             if choice == 1:
-                self.io.print_output(self.user_controller.handle_get_schedule(token))
+                show_result(self.io, self.user_controller.handleGetSchedule({"token": token}))
             elif choice == 2:
                 self._handle_manual_edit_schedule(token)
             elif choice == 3:
-                self.io.print_output(self.user_controller.handle_update_schedule(token, []))
+                show_result(
+                    self.io,
+                    self.user_controller.handleUpdateSchedule({"token": token, "slots": []}),
+                    "Schedule cleared.",
+                )
             elif choice == 4:
                 self._handle_ics_import_flow()
             elif choice == 5:
                 return
 
     def _handle_manual_edit_schedule(self, token: str) -> None:
-        slots = list(self.user_controller.fetch_schedule_slots(token))
+        ok, domain_slots = self._call(lambda: self.user_controller.fetchScheduleSlots(token))
+        if not ok:
+            return
+        slots = [
+            TimeSlot(index, slot.startTime, slot.endTime, slot.cadence)
+            for index, slot in enumerate(domain_slots, start=1)
+        ]
         while True:
             self.io.print_output("=== Edit Availability Schedule ===")
             if not slots:
@@ -146,16 +178,9 @@ class ProfileMenu(BaseMenu):
                 if cadence_idx == 3:
                     self.io.print_output("Add time slot cancelled.")
                     continue
-                cadence = "ONCE" if cadence_idx == 1 else "WEEKLY"
-                next_id = max((s.slot_id for s in slots), default=0) + 1
-                slots.append(
-                    TimeSlot(
-                        slot_id=next_id,
-                        start_time=start_time,
-                        end_time=end_time,
-                        cadence=cadence,
-                    )
-                )
+                cadence = "once" if cadence_idx == 1 else "weekly"
+                next_id = max((slot.slot_id for slot in slots), default=0) + 1
+                slots.append(TimeSlot(next_id, start_time, end_time, cadence))
             elif action == 2:
                 if not slots:
                     self.io.print_output("No slots available to remove.")
@@ -170,7 +195,15 @@ class ProfileMenu(BaseMenu):
                 else:
                     self.io.print_output("Invalid slot number.")
             elif action == 3:
-                self.io.print_output(self.user_controller.handle_update_schedule(token, slots))
+                payload = [
+                    {"startTime": slot.start_time, "endTime": slot.end_time, "cadence": slot.cadence}
+                    for slot in slots
+                ]
+                show_result(
+                    self.io,
+                    self.user_controller.handleUpdateSchedule({"token": token, "slots": payload}),
+                    "Schedule saved.",
+                )
                 return
             elif action == 4:
                 self.io.print_output("Schedule changes discarded.")
@@ -198,17 +231,33 @@ class ProfileMenu(BaseMenu):
             self.io.print_output("Account deletion cancelled.")
             return False
 
-        result = self.user_controller.handle_delete_account(token, password)
-        self.io.print_output(result)
-        if "deleted" in result.lower():
+        if show_result(
+            self.io,
+            self.user_controller.handleDeleteAccount({"token": token, "password": password}),
+            "Account deleted.",
+        ):
             self.session_state.clear()
             return True
         return False
 
     def _handle_ics_import_flow(self) -> None:
         token = self.session_state.get_token()
-        file_path = self.io.prompt_string("Path to .ics file (or press Enter to cancel)")
-        if not file_path:
-            self.io.print_output(".ics import cancelled.")
-            return
-        self.io.print_output(self.user_controller.handle_upload_ics(token, file_path))
+        while self.session_state.is_authenticated():
+            file_path = self.io.prompt_string("Path to .ics file (or press Enter to cancel)")
+            if not file_path:
+                self.io.print_output(".ics import cancelled.")
+                return
+            path = Path(file_path)
+            try:
+                file_bytes = path.read_bytes()
+            except OSError as error:
+                self.io.print_output(str(error))
+                continue
+            if show_result(
+                self.io,
+                self.user_controller.handleUploadIcs(
+                    {"token": token, "fileName": path.name, "fileBytes": file_bytes}
+                ),
+                "Calendar imported.",
+            ):
+                return
