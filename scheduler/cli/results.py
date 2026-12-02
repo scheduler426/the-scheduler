@@ -25,7 +25,7 @@ def format_data(data, indent: int = 0) -> str:
     if isinstance(data, list):
         if not data:
             return f"{pad}(none)"
-        return "\n".join(format_data(item, indent) for item in data)
+        return "\n\n".join(format_data(item, indent) for item in data)
     if isinstance(data, dict):
         lines = []
         for key, value in data.items():
