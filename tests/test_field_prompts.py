@@ -138,7 +138,7 @@ def test_profileRejectsTheEmailBeforeTheOtherFields(monkeypatch, capsys):
 def test_profileRetriesAWrongCurrentPassword(monkeypatch):
     script_input(
         monkeypatch,
-        ["", "", "", "", "secret12", "secret12", "wrong123", "secret12"],
+        ["", "", "", "", "wrong123", "secret12", "secret12", "secret12"],
     )
 
     class Users:
@@ -163,8 +163,13 @@ def test_profileRetriesAWrongCurrentPassword(monkeypatch):
             self.request = request
             return Response(Response.OK)
 
-        def handleChangePassword(self, request):
+        def verifyPassword(self, request):
             self.passwords.append(request["currentPassword"])
+            if request["currentPassword"] != "secret12":
+                return Response(Response.FORBIDDEN, message="Password is incorrect")
+            return Response(Response.OK)
+
+        def handleChangePassword(self, request):
             if request["currentPassword"] != "secret12":
                 return Response(Response.FORBIDDEN, message="Password is incorrect")
             return Response(Response.OK)
