@@ -102,6 +102,31 @@ class AuthMenu(BaseMenu):
                 "Password updated.",
             )
 
+    def handle_authenticated_invite_flow(self) -> None:
+        invite_token = self.io.prompt_string("Enter Group Invite Token (or press Enter to cancel)")
+        if not invite_token:
+            self.io.print_output("Invitation redemption cancelled.")
+            return
+        self.io.print_output("")
+        choice = self.io.prompt_choice(
+            ["Accept Group Invitation", "Decline Group Invitation", "Back"]
+        )
+        if choice == 3:
+            return
+        token = self.session_state.get_token()
+        if choice == 1:
+            show_result(
+                self.io,
+                self.membership_controller.handleAcceptInvite({"token": token, "inviteToken": invite_token}),
+                "Invitation accepted.",
+            )
+        elif choice == 2:
+            show_result(
+                self.io,
+                self.membership_controller.handleDeclineInvite({"token": token, "inviteToken": invite_token}),
+                "Invitation declined.",
+            )
+
     def _accept_reset_token(self, token: str) -> str:
         self.recovery_controller.checkResetToken(token)
         return token
@@ -112,7 +137,8 @@ class AuthMenu(BaseMenu):
         if has_account == 2:
             self._handle_register_flow()
         if has_account in (1, 2):
-            self.io.print_output("\n=== Sign In to Scheduler ===")
+            self.io.print_output("\n=== Sign In to Scheduler ===\n")
+            self.io.print_output("Please sign in to your Scheduler account to redeem this invitation.\n")
             self._handle_login_flow()
             if self.session_state.is_authenticated():
                 self.io.print_output("")
@@ -120,6 +146,7 @@ class AuthMenu(BaseMenu):
                 if not invite_token:
                     self.io.print_output("Invitation redemption cancelled.")
                     return
+                self.io.print_output("")
                 action = self.io.prompt_choice(["Accept Invitation", "Decline Invitation", "Cancel"])
                 if action == 3:
                     self.io.print_output("Invitation redemption cancelled.")

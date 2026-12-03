@@ -10,7 +10,7 @@ from scheduler.cli.results import show_result
 from scheduler.cli.session_state import SessionState
 from scheduler.controllers.auth_controller import AuthController
 from scheduler.controllers.user_controller import UserController
-from scheduler.domain.field_rules import requireEndAfterStart, requirePassword, requirePersonName
+from scheduler.domain.field_rules import requireEndAfterStart, requirePassword, requirePersonName, validateProfileDescription, MAX_PROFILE_DESCRIPTION_LENGTH
 from scheduler.domain.time_slot import TimeSlot as DomainTimeSlot
 from scheduler.services.authentication_service import AuthenticationError
 
@@ -83,12 +83,22 @@ class ProfileMenu(BaseMenu):
             lambda raw: requirePersonName(raw, "Last name"),
             allow_empty=True,
         )
-        desc_input = self.io.prompt_string(f"Bio / Description [{current_data['description']}]")
+
+        while True:
+            desc_input = self.io.prompt_string(f"Bio / Description (max {MAX_PROFILE_DESCRIPTION_LENGTH} chars, or press Enter to skip) [{current_data['description']}]")
+            if not desc_input:
+                updated_description = current_data["description"]
+                break
+            char_count = len(desc_input)
+            if char_count > MAX_PROFILE_DESCRIPTION_LENGTH:
+                self.io.print_output(f"Description is {char_count} characters (max {MAX_PROFILE_DESCRIPTION_LENGTH}). Please shorten it or press Enter to cancel.")
+                continue
+            updated_description = desc_input
+            break
 
         updated_email = email_input or current_data["email"]
         updated_first = first_name_input or current_data["firstName"]
         updated_last = last_name_input or current_data["lastName"]
-        updated_description = desc_input or current_data["description"]
 
         if not show_result(
             self.io,

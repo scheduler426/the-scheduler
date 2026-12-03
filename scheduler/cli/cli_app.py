@@ -46,6 +46,7 @@ class CLIApp:
                 "Profile & Availability",
                 "Group Management",
                 "Scheduling & Meetings",
+                "Redeem Group Invite Token",
                 "Log Out",
             ]
         )
@@ -56,6 +57,8 @@ class CLIApp:
         elif choice == 3:
             self.scheduling_menu.show()
         elif choice == 4:
+            self.auth_menu.handle_authenticated_invite_flow()
+        elif choice == 5:
             token = self.session_state.get_token()
             logout_response = self.auth_controller.handleLogout({"token": token})
             if logout_response.status == "unauthenticated":
