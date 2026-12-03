@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, time
 from pathlib import Path
 
 from scheduler.cli.base_menu import BaseMenu
@@ -9,6 +9,7 @@ from scheduler.cli.console_io import ConsoleIO
 from scheduler.cli.results import show_result
 from scheduler.cli.session_state import SessionState
 from scheduler.controllers.auth_controller import AuthController
+from scheduler.controllers.response import Response
 from scheduler.controllers.user_controller import UserController
 from scheduler.domain.field_rules import requireEndAfterStart, requirePassword, requirePersonName
 from scheduler.domain.time_slot import TimeSlot as DomainTimeSlot
@@ -156,7 +157,7 @@ class ProfileMenu(BaseMenu):
                 ]
             )
             if choice == 1:
-                show_result(self.io, self.user_controller.handleGetSchedule({"token": token}))
+                self._handle_view_schedule(token)
             elif choice == 2:
                 self._handle_manual_edit_schedule(token)
             elif choice == 3:
@@ -169,6 +170,93 @@ class ProfileMenu(BaseMenu):
                 self._handle_ics_import_flow()
             elif choice == 5:
                 return
+
+    def _handle_view_schedule(self, token: str) -> None:
+        result = self.user_controller.handleGetSchedule({"token": token})
+        if result.status != Response.OK:
+            show_result(self.io, result)
+            return
+
+        slots = result.data["slots"]
+        lines = ["=== Availability Schedule ==="]
+        if not slots:
+            lines.append("(None)")
+        else:
+            lines.extend(self._format_schedule_slots(slots))
+        self.io.print_output("\n".join(lines))
+
+    def _format_schedule_slots(self, slots: list[dict]) -> list[str]:
+        weekday_codes = ("M", "Tu", "W", "Th", "F", "Sa", "Su")
+        occurrence_groups: dict[tuple[time, time], list[dict]] = {}
+        recurring_groups: dict[tuple[str, time, time], list[dict]] = {}
+
+        for slot in slots:
+            start = slot["startTime"]
+            end = slot["endTime"]
+            if slot["cadence"] == "once":
+                key = (start.time(), end.time())
+                occurrence_groups.setdefault(key, []).append(slot)
+            else:
+                key = (slot["cadence"], start.time(), end.time())
+                recurring_groups.setdefault(key, []).append(slot)
+
+        summaries: list[tuple[datetime, str]] = []
+
+        def add_summary(
+            cadence: str,
+            entries: list[dict],
+            last_date: str | None = None,
+        ) -> None:
+            first = min(entries, key=lambda entry: entry["startTime"])
+            start = first["startTime"]
+            end = first["endTime"]
+            weekdays = sorted({entry["startTime"].weekday() for entry in entries})
+            days = (
+                "MWF"
+                if weekdays == [0, 2, 4]
+                else "/".join(weekday_codes[day] for day in weekdays)
+            )
+            if cadence == "daily" and last_date == "Ongoing":
+                days = "Every day"
+            last_held = last_date or max(entry["startTime"] for entry in entries).date().isoformat()
+            summary = (
+                f"Cadence: {cadence} | First held: {start.date().isoformat()} | "
+                f"Last held: {last_held} | "
+                f"Days: {days} | Time: {start.strftime('%I:%M %p')} - "
+                f"{end.strftime('%I:%M %p')}"
+            )
+            summaries.append((start, summary))
+
+        for entries in occurrence_groups.values():
+            entries.sort(key=lambda entry: entry["startTime"])
+            dates = [entry["startTime"].date() for entry in entries]
+            first_date, last_date = dates[0], dates[-1]
+            if len(dates) > 1 and (last_date - first_date).days == len(dates) - 1:
+                add_summary("daily", entries, last_date.isoformat())
+                continue
+
+            weeks_by_weekday: dict[int, set[tuple[int, int]]] = {}
+            for entry in entries:
+                start = entry["startTime"]
+                iso_week = start.isocalendar()
+                weeks_by_weekday.setdefault(start.weekday(), set()).add(
+                    (iso_week[0], iso_week[1])
+                )
+            repeats_weekly = all(
+                len(weeks) > 1 for weeks in weeks_by_weekday.values()
+            )
+            if len(dates) > 1 and repeats_weekly:
+                add_summary("weekly", entries, last_date.isoformat())
+                continue
+
+            for entry in entries:
+                add_summary("once", [entry])
+
+        for (cadence, _, _), entries in recurring_groups.items():
+            add_summary(cadence, entries, "Ongoing")
+
+        summaries.sort(key=lambda item: item[0])
+        return [summary for _, summary in summaries]
 
     def _handle_manual_edit_schedule(self, token: str) -> None:
         ok, domain_slots = self._call(lambda: self.user_controller.fetchScheduleSlots(token))

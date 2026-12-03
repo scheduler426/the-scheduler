@@ -1,5 +1,7 @@
 # Tests for D3-1: import an .ics calendar
 
+from datetime import datetime
+
 import pytest
 
 from scheduler.application import buildApplication
@@ -101,3 +103,67 @@ def test_duration_sets_the_end_when_dtend_is_missing():
     assert slots[0].startTime.minute == 0
     assert slots[0].endTime.hour == 15
     assert slots[0].endTime.minute == 15
+
+
+@pytest.mark.parametrize(
+    ("start", "duration", "byDays", "expectedFirst", "expectedLast", "expectedCount"),
+    [
+        (
+            "20260817T140000",
+            "PT1H15M",
+            "TU,TH",
+            datetime(2026, 8, 18, 14, 0),
+            datetime(2026, 12, 3, 14, 0),
+            32,
+        ),
+        (
+            "20260809T160000",
+            "PT1H50M",
+            "MO,WE,FR",
+            datetime(2026, 8, 10, 16, 0),
+            datetime(2026, 12, 4, 16, 0),
+            51,
+        ),
+    ],
+)
+def test_weekly_rrule_expands_to_individual_class_occurrences(
+    start, duration, byDays, expectedFirst, expectedLast, expectedCount
+):
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "BEGIN:VEVENT\r\n"
+        f"DTSTART:{start}\r\n"
+        f"DURATION:{duration}\r\n"
+        f"RRULE:FREQ=WEEKLY;BYDAY={byDays};UNTIL=20261205\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    ).encode()
+
+    slots = IcsParser().parseToSlots(ics)
+
+    assert len(slots) == expectedCount
+    assert slots[0].startTime == expectedFirst
+    assert slots[-1].startTime == expectedLast
+    assert slots[-1].endTime.date() == expectedLast.date()
+    assert all(slot.cadence == "once" for slot in slots)
+
+
+def test_import_weekly_rrule_persists_each_occurrence():
+    service, userId = makeService()
+    ics = (
+        "BEGIN:VCALENDAR\r\n"
+        "BEGIN:VEVENT\r\n"
+        "DTSTART;TZID=America/Chicago:20260817T140000\r\n"
+        "DURATION:PT1H15M\r\n"
+        "RRULE:FREQ=WEEKLY;BYDAY=TU,TH;UNTIL=20261205\r\n"
+        "END:VEVENT\r\n"
+        "END:VCALENDAR\r\n"
+    ).encode()
+
+    service.importIcsCalendar(userId, "classes.ics", ics)
+
+    slots = service.getAvailabilitySchedule(userId).retrieveAvailabilitySchedule()
+    assert len(slots) == 32
+    assert slots[0].startTime == datetime(2026, 8, 18, 14, 0)
+    assert slots[-1].endTime == datetime(2026, 12, 3, 15, 15)
+    assert all(slot.cadence == "once" for slot in slots)

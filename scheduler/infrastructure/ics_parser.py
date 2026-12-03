@@ -41,44 +41,51 @@ class IcsParser(CalendarParser):
         except ValueError:
             return None
 
-    def endTimeDate(self, value: str): #specifically for end time, since it can be in a different format than start time
+    def endTimeDate(self, value: str):
         try:
             return datetime.strptime(value.strip().rstrip("Z"), "%Y%m%d")
         except ValueError:
             return None
 
-    #test
-    def _lastOccurrenceEnd( self, start: datetime, duration: timedelta, rule: str) -> datetime | None:
+    def _expandWeeklyOccurrences(
+        self, start: datetime, duration: timedelta, rule: str
+    ) -> list[TimeSlot] | None:
         ruleParts = dict(
             field.split("=", 1)
             for field in rule.split(";")
             if "=" in field
         )
-        if ruleParts.get("FREQ") != "WEEKLY":
+        if ruleParts.get("FREQ") != "WEEKLY" or ruleParts.get("INTERVAL", "1") != "1":
             return None
 
         rawUntil = ruleParts.get("UNTIL")
         parsedUntil = self.endTimeDate(rawUntil) if rawUntil else None
-        weekdays = {"MO": 0, "TU": 1, "WE": 2, "TH": 3,
-                    "FR": 4, "SA": 5, "SU": 6}
-        byDays = {
-            weekdays[day]
-            for day in ruleParts.get("BYDAY", "").split(",")
-            if day in weekdays
+        weekdays = {
+            "MO": 0,
+            "TU": 1,
+            "WE": 2,
+            "TH": 3,
+            "FR": 4,
+            "SA": 5,
+            "SU": 6,
         }
-
-        if parsedUntil is None or not byDays:
+        byDayNames = ruleParts.get("BYDAY", "").split(",")
+        if parsedUntil is None or not byDayNames or any(day not in weekdays for day in byDayNames):
             return None
 
-        lastDate = parsedUntil.date()
-        while lastDate >= start.date() and lastDate.weekday() not in byDays:
-            lastDate -= timedelta(days=1)
+        byDays = {weekdays[day] for day in byDayNames}
+        occurrenceDate = start.date()
+        untilDate = parsedUntil.date()
+        slots = []
+        while occurrenceDate <= untilDate:
+            if occurrenceDate.weekday() in byDays:
+                occurrenceStart = datetime.combine(occurrenceDate, start.time())
+                slots.append(
+                    TimeSlot(occurrenceStart, occurrenceStart + duration, TimeSlot.ONCE)
+                )
+            occurrenceDate += timedelta(days=1)
+        return slots
 
-        if lastDate < start.date():
-            return None
-
-        return datetime.combine(lastDate, start.time()) + duration
-    
     # Turn PT1H15M, P1D, or P1W into a length. Zero, negative, and junk return None.
     def _toDuration(self, value: str) -> timedelta | None:
         match = self._DURATION.match(value.strip())
@@ -100,27 +107,35 @@ class IcsParser(CalendarParser):
             return None
         return length
 
-    # Make one TimeSlot for each event that has a start and an end
+    # Make one one-time slot for each event occurrence
     def parseToSlots(self, fileBytes: bytes) -> list[TimeSlot]:
         slots = []
-        start = end = duration = None
+        start = end = duration = recurrenceRule = None
         for line in self._unfold(fileBytes):
             if line.startswith("BEGIN:VEVENT"):
-                start = end = duration = None
+                start = end = duration = recurrenceRule = None
             elif line.startswith("DTSTART"):
                 start = self._toDatetime(line.split(":", 1)[1])
-            elif line.startswith("RRULE:"): 
-                fields = line.split(":", 1)[1].split(";")
-                untilValue = next((field.partition("=")[2] for field in fields if field.startswith("UNTIL=")), None)
-                if untilValue is not None:
-                    end = self._lastOccurrenceEnd(start, duration, line.split(":", 1)[1])
+            elif line.startswith("DTEND"):
+                end = self._toDatetime(line.split(":", 1)[1])
             elif line.startswith("DURATION"):
                 duration = self._toDuration(line.split(":", 1)[1])
+            elif line.startswith("RRULE:"):
+                recurrenceRule = line.split(":", 1)[1]
             elif line.startswith("END:VEVENT"):
-                # DTEND wins. A DURATION such as PT1H15M supplies the end when DTEND is absent.
-                if start and end is None and duration is not None:
+                if start is None:
+                    continue
+                eventDuration = end - start if end is not None else duration
+                if recurrenceRule is not None and eventDuration is not None:
+                    recurringSlots = self._expandWeeklyOccurrences(
+                        start, eventDuration, recurrenceRule
+                    )
+                    if recurringSlots is not None:
+                        slots.extend(recurringSlots)
+                        continue
+                if end is None and duration is not None:
                     end = start + duration
-                if start and end:
+                if end is not None:
                     slots.append(TimeSlot(start, end, "once"))
         if not slots:
             raise ValueError("The calendar has no events with a start and end time")
