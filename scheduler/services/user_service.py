@@ -15,7 +15,7 @@ from typing import Iterable
 from scheduler.domain.availability_schedule import AvailabilitySchedule
 from scheduler.domain.calendar_parser import CalendarParser
 from scheduler.domain.external_calendar_file import ExternalCalendarFile
-from scheduler.domain.field_rules import normalizeIlstuEmail, requirePassword, requirePersonName
+from scheduler.domain.field_rules import normalizeIlstuEmail, requirePassword, requirePersonName, validateProfileDescription
 from scheduler.domain.time_slot import TimeSlot
 from scheduler.domain.user import User
 from scheduler.infrastructure.auth_email_template_factory import AuthEmailTemplateFactory
@@ -74,6 +74,7 @@ class UserService:
         """Change the user's email, name, and bio. Raises when that email belongs to someone else."""
         user = self._requireUser(userId)
         email = self.prepareProfileEmail(userId, email)
+        validated_description = validateProfileDescription(description)
         self._userRepo.save(
             User(
                 userId,
@@ -82,7 +83,7 @@ class UserService:
                 firstName.strip(),
                 lastName.strip(),
                 user.allowEmailReminders,
-                description.strip(),
+                validated_description,
             )
         )
 
