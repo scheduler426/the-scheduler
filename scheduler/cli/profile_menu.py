@@ -217,7 +217,7 @@ class ProfileMenu(BaseMenu):
 
             action = self.io.prompt_choice(
                 [
-                    "Add Available Time Slot",
+                    "Add Blocked Time Slot",
                     "Remove a Time Slot",
                     "Save Changes",
                     "Cancel Without Saving",

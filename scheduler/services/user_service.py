@@ -110,7 +110,7 @@ class UserService:
         return self._requireUser(userId)
 
     def getAvailabilitySchedule(self, userId: int) -> AvailabilitySchedule:
-        """Return the user's saved free slots. An unknown user still gets an empty schedule."""
+        """Return the user's saved blocked slots. An unknown user still gets an empty schedule."""
         if self._scheduleRepo is None:
             raise RuntimeError("AvailabilityScheduleRepository is required to read a schedule")
         return self._scheduleRepo.findByUserId(userId)
@@ -120,13 +120,13 @@ class UserService:
         return self.getAvailabilitySchedule(userId)
 
     def saveManualSchedule(self, userId: int, slots: Iterable[TimeSlot]) -> None:
-        """Replace the user's free slots with slots."""
+        """Replace the user's blocked slots with slots."""
         if self._scheduleRepo is None:
             raise RuntimeError("AvailabilityScheduleRepository is required to save a schedule")
         self._scheduleRepo.save(AvailabilitySchedule(userId, slots))
 
     def importIcsCalendar(self, userId: int, fileName: str, rawFileBytes: bytes) -> None:
-        """Replace the user's slots with the events in a calendar file.
+        """Replace the user's blocked slots with the events in a calendar file.
 
         fileName is kept with the bytes so the stored file has a name. Nothing
         is saved when the bytes are not a calendar.
