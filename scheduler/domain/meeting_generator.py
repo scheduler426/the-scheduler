@@ -1,9 +1,11 @@
-"""Finds meeting times that members' availability can cover.
+"""Aggregates the occupied/blocked time intervals for all group members within a
+target date range, subtracts those busy intervals from the scheduling window, and
+computes the intersecting open time slots that fit the requested meeting duration.
 
 MeetingSuggestionService supplies constraints and the group's schedules,
 then saves the MeetingPoll this generator builds. The generator does not
-read DuckDB. It asks TimeSlot.covers and TimeSlot.overlaps rather than
-reimplementing them. With no close time, the poll closes in two days.
+read DuckDB. It asks TimeSlot.overlaps rather than reimplementing it.
+With no close time, the poll closes in two days.
 """
 
 from __future__ import annotations
@@ -20,9 +22,10 @@ from scheduler.domain.time_slot import TimeSlot
 class MeetingGenerator:
     """Turns a search window into a few non-overlapping suggestions.
 
-    A candidate counts when at least one schedule has a slot that covers it.
-    Higher coverage comes first. A candidate that overlaps a slot already
-    chosen is dropped. createMeetingPoll numbers the remaining slots from 1.
+    A candidate counts only when every schedule is free of it, i.e. no
+    member has a blocked slot overlapping it. A candidate that overlaps a
+    slot already chosen is dropped. createMeetingPoll numbers the
+    remaining slots from 1.
     """
     DEFAULT_POLL_DURATION = timedelta(days=2)
 
@@ -67,8 +70,8 @@ class MeetingGenerator:
         schedules = list(availabilitySchedules)
         scored = []
         for candidate in self._candidateSlots():
-            score = sum(1 for schedule in schedules if self._isAvailable(schedule, candidate))
-            if score:
+            score = sum(1 for schedule in schedules if self._isFree(schedule, candidate))
+            if schedules and score == len(schedules):
                 scored.append((score, candidate))
         scored.sort(key=lambda entry: (-entry[0], entry[1].startTime))
         chosen: list[TimeSlot] = []
@@ -95,5 +98,6 @@ class MeetingGenerator:
             current += self._constraints["step"]
 
     @staticmethod
-    def _isAvailable(schedule: AvailabilitySchedule, candidate: TimeSlot) -> bool:
-        return any(slot.covers(candidate) for slot in schedule.retrieveAvailabilitySchedule())
+    def _isFree(schedule: AvailabilitySchedule, candidate: TimeSlot) -> bool:
+        """True when none of schedule's blocked slots overlap candidate."""
+        return not any(slot.overlaps(candidate) for slot in schedule.retrieveAvailabilitySchedule())

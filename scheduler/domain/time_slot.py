@@ -1,8 +1,8 @@
 """One time interval, either a single occurrence or a daily or weekly pattern.
 
-MeetingGenerator asks TimeSlot whether a candidate fits someone's free time.
-overlaps, covers, and occursAt answer that. A slot does not know which user
-or meeting it belongs to.
+MeetingGenerator asks TimeSlot whether a candidate overlaps someone's
+blocked time. overlaps, covers, and occursAt answer that. A slot does not
+know which user or meeting it belongs to.
 """
 
 from __future__ import annotations

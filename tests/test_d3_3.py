@@ -12,6 +12,14 @@ from scheduler.services.group_service import GroupService
 
 WEEKLY = {"startTime": datetime(2026, 11, 2, 15, 0), "endTime": datetime(2026, 11, 2, 16, 0), "cadence": "weekly"}
 WINDOW = {"windowStart": datetime(2026, 11, 2, 9, 0), "windowEnd": datetime(2026, 11, 2, 17, 0)}
+# Blocks the entire WINDOW, every week.
+FULL_WINDOW_BLOCK = {
+    "startTime": datetime(2026, 11, 2, 9, 0), "endTime": datetime(2026, 11, 2, 17, 0), "cadence": "weekly"
+}
+MORNING_BLOCK = {"startTime": datetime(2026, 11, 2, 9, 0), "endTime": datetime(2026, 11, 2, 11, 0), "cadence": "weekly"}
+AFTERNOON_BLOCK = {
+    "startTime": datetime(2026, 11, 2, 15, 0), "endTime": datetime(2026, 11, 2, 17, 0), "cadence": "weekly"
+}
 
 
 def makeApp():
@@ -61,9 +69,46 @@ def test_member_generates_weekly_suggestions():
     app, groupId, token1, _ = makeGroupWithTwoMembers()
     r = app.schedulingController.handleGenerateSuggestions({"token": token1, "groupId": groupId, **WINDOW})
     assert r.status == "ok"
-    print(r.data["suggestions"])
     assert len(r.data["suggestions"]) >= 1
     assert all(s["cadence"] == "weekly" for s in r.data["suggestions"])
+
+
+def test_blocked_time_is_excluded_from_suggestions():
+    # Both members block 15:00-16:00 every week; no suggestion may fall there.
+    app, groupId, token1, _ = makeGroupWithTwoMembers()
+    r = app.schedulingController.handleGenerateSuggestions({"token": token1, "groupId": groupId, **WINDOW})
+    assert r.status == "ok"
+    for suggestion in r.data["suggestions"]:
+        assert not (suggestion["startTime"].time() < datetime(2026, 11, 2, 16, 0).time()
+                    and suggestion["endTime"].time() > datetime(2026, 11, 2, 15, 0).time())
+
+
+def test_one_members_blocked_time_excludes_it_even_if_others_are_free():
+    # member1 blocks 15:00-16:00; member2 has no blocked slots at all (free everywhere).
+    # Under correct semantics a meeting is only suitable when nobody is blocked.
+    app = makeApp()
+    token1, id1 = makeUser(app, 1, [WEEKLY])
+    token2, id2 = makeUser(app, 2)
+    groupId = makeGroup(app, id1, [id2])
+    r = app.schedulingController.handleGenerateSuggestions({"token": token1, "groupId": groupId, **WINDOW})
+    assert r.status == "ok"
+    for suggestion in r.data["suggestions"]:
+        assert not (suggestion["startTime"].time() < datetime(2026, 11, 2, 16, 0).time()
+                    and suggestion["endTime"].time() > datetime(2026, 11, 2, 15, 0).time())
+
+
+def test_suggestions_avoid_every_members_blocked_time():
+    # member1 blocks 9-11, member2 blocks 15-17; only 11-15 is free for both.
+    app = makeApp()
+    token1, id1 = makeUser(app, 1, [MORNING_BLOCK])
+    token2, id2 = makeUser(app, 2, [AFTERNOON_BLOCK])
+    groupId = makeGroup(app, id1, [id2])
+    r = app.schedulingController.handleGenerateSuggestions({"token": token1, "groupId": groupId, **WINDOW})
+    assert r.status == "ok"
+    assert len(r.data["suggestions"]) >= 1
+    for suggestion in r.data["suggestions"]:
+        assert suggestion["startTime"].time() >= datetime(2026, 11, 2, 11, 0).time()
+        assert suggestion["endTime"].time() <= datetime(2026, 11, 2, 15, 0).time()
 
 
 def test_bad_cadence_is_invalid():
@@ -74,16 +119,13 @@ def test_bad_cadence_is_invalid():
     assert r.status == "invalid"
 
 
-def test_no_shared_free_time_is_invalid():
-    app, groupId, token1, _ = makeGroupWithTwoMembers()
-    r = app.schedulingController.handleGenerateSuggestions(
-        {
-            "token": token1,
-            "groupId": groupId,
-            "windowStart": datetime(2026, 11, 2, 9, 0),
-            "windowEnd": datetime(2026, 11, 2, 12, 0),
-        }
-    )
+def test_fully_blocked_window_is_invalid():
+    # Both members block the entire requested window, so no candidate is free for everyone.
+    app = makeApp()
+    token1, id1 = makeUser(app, 1, [FULL_WINDOW_BLOCK])
+    token2, id2 = makeUser(app, 2, [FULL_WINDOW_BLOCK])
+    groupId = makeGroup(app, id1, [id2])
+    r = app.schedulingController.handleGenerateSuggestions({"token": token1, "groupId": groupId, **WINDOW})
     assert r.status == "invalid"
     assert r.message == "No member availability matches the requested constraints"
 

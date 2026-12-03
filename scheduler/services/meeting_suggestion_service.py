@@ -32,12 +32,13 @@ _PREFERENCES = {
 
 
 class MeetingSuggestionService:
-    """Replaces the active poll with suggestions for the given constraints.
+    """Generates meeting suggestions for the given constraints and
+    replaces the group's active poll.
 
-    constraints are passed to MeetingGenerator.setMeetingConstraints. If no
-    member's availability covers a candidate, generateSuggestions raises
-    after the previous poll has already been deleted.
+    Constraints are passed to MeetingGenerator.setMeetingConstraints.
+    Raises an exception if no suitable meeting times can be generated.
     """
+     
     def __init__(
         self,
         generator: MeetingGenerator,
