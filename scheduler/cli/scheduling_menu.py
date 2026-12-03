@@ -328,11 +328,7 @@ class SchedulingMenu(BaseMenu):
                 return
         else:
             meeting_id = None
-        recipient = self.io.prompt_until_valid(
-            "Recipient Email (or press Enter to cancel)",
-            requireDeliverableEmail,
-            allow_empty=True,
-        )
+        recipient = self.io.prompt_optional_email("Recipient Email", requireDeliverableEmail)
         if not recipient:
             self.io.print_output("Share cancelled.")
             return

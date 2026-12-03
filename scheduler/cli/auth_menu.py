@@ -52,7 +52,10 @@ class AuthMenu(BaseMenu):
                 raise SystemExit(0)
 
     def _handle_login_flow(self) -> None:
-        email = self.io.prompt_until_valid("Email", normalizeIlstuEmail)
+        email = self.io.prompt_optional_email("Email", normalizeIlstuEmail)
+        if email is None:
+            self.io.print_output("Login cancelled.")
+            return
         password = self.io.prompt_password("Password")
         result = self.auth_controller.handleLogin({"email": email, "password": password})
         if result.status != "ok" or not result.data:
@@ -62,7 +65,10 @@ class AuthMenu(BaseMenu):
         self.io.print_output("Login successful!")
 
     def _handle_register_flow(self) -> None:
-        email = self.io.prompt_until_valid("Email", self.user_controller.checkRegistrationEmail)
+        email = self.io.prompt_optional_email("Email", self.user_controller.checkRegistrationEmail)
+        if email is None:
+            self.io.print_output("Account creation cancelled.")
+            return
         password = self.io.prompt_until_valid("Password", requirePassword, secret=True)
         first_name = self.io.prompt_until_valid("First Name", lambda name: requirePersonName(name, "First name"))
         last_name = self.io.prompt_until_valid("Last Name", lambda name: requirePersonName(name, "Last name"))
@@ -78,7 +84,10 @@ class AuthMenu(BaseMenu):
         choice = self.io.prompt_choice(["Request Reset Link", "Complete Reset with Token", "Back"])
         if choice == 1:
             # An unknown address and a bad one look the same, so this prompt does not check the email.
-            email = self.io.prompt_string("Registered Email")
+            email = self.io.prompt_string("Registered Email (or press Enter to cancel)")
+            if not email:
+                self.io.print_output("Password reset cancelled.")
+                return
             show_result(self.io, self.recovery_controller.handleForgotPassword({"email": email}))
         elif choice == 2:
             try:

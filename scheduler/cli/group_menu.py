@@ -161,11 +161,7 @@ class GroupMenu(BaseMenu):
             ]
         )
         if choice == 1:
-            email = self.io.prompt_until_valid(
-                "Invitee Email (or press Enter to cancel)",
-                normalizeInviteEmail,
-                allow_empty=True,
-            )
+            email = self.io.prompt_optional_email("Invitee Email", normalizeInviteEmail)
             if not email:
                 self.io.print_output("Invitation cancelled.")
                 return

@@ -36,6 +36,13 @@ class ConsoleIO:
             allow_empty=True,
         )
 
+    def prompt_optional_email(self, label: str, validate: Callable[[str], T]) -> T | None:
+        return self._retry(
+            lambda: input(f"{label} (or press Enter to cancel): ").strip(),
+            validate,
+            allow_empty=True,
+        )
+
     def prompt_password(self, label: str) -> str:
         return getpass.getpass(f"{label}: ").strip()
 
