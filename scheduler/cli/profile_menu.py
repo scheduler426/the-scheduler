@@ -160,15 +160,32 @@ class ProfileMenu(BaseMenu):
             elif choice == 2:
                 self._handle_manual_edit_schedule(token)
             elif choice == 3:
-                show_result(
-                    self.io,
-                    self.user_controller.handleUpdateSchedule({"token": token, "slots": []}),
-                    "Schedule cleared.",
-                )
+                self._handle_clear_schedule_flow(token)
             elif choice == 4:
                 self._handle_ics_import_flow()
             elif choice == 5:
                 return
+
+    def _handle_clear_schedule_flow(self, token: str) -> None:
+        self.io.print_output(
+            "WARNING: Clearing your availability schedule is permanent.\n"
+            "All of your saved time slots will be erased."
+        )
+        confirm = self.io.prompt_choice(
+            [
+                "Yes, permanently clear my availability schedule",
+                "Cancel",
+            ]
+        )
+        if confirm != 1:
+            self.io.print_output("Schedule clear cancelled.")
+            return
+
+        show_result(
+            self.io,
+            self.user_controller.handleUpdateSchedule({"token": token, "slots": []}),
+            "Schedule cleared.",
+        )
 
     def _handle_manual_edit_schedule(self, token: str) -> None:
         ok, domain_slots = self._call(lambda: self.user_controller.fetchScheduleSlots(token))
