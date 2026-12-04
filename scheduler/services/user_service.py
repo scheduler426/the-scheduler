@@ -125,11 +125,13 @@ class UserService:
             raise RuntimeError("AvailabilityScheduleRepository is required to save a schedule")
         self._scheduleRepo.save(AvailabilitySchedule(userId, slots))
 
-    def importIcsCalendar(self, userId: int, fileName: str, rawFileBytes: bytes) -> None:
+    def importIcsCalendar(self, userId: int, fileName: str, rawFileBytes: bytes) -> list[str]:
         """Replace the user's blocked slots with the events in a calendar file.
 
         fileName is kept with the bytes so the stored file has a name. Nothing
-        is saved when the bytes are not a calendar.
+        is saved when the bytes are not a calendar. Returns warnings for any
+        events the parser skipped (such as ones missing an end time) so the
+        caller can report a partial import instead of a silent one.
         """
         if self._scheduleRepo is None or self._parser is None:
             raise RuntimeError("A schedule repository and calendar parser are required to import a calendar")
@@ -138,6 +140,7 @@ class UserService:
             raise ValueError("The file is not a valid calendar")
         slots = self._parser.parseToSlots(file.fileContent)
         self._scheduleRepo.save(AvailabilitySchedule(userId, slots))
+        return list(getattr(self._parser, "importWarnings", []))
 
     def deleteUserAccount(self, userId: int, password: str) -> None:
         """Delete the account after the password matches. Open sessions are left in place."""

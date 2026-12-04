@@ -49,6 +49,26 @@ def test_upload_text_is_invalid_and_keeps_old_slots():
     assert len(ctrl.handleGetSchedule({"token": token}).data["slots"]) == 1
 
 
+def test_upload_ics_with_skipped_event_reports_warning():
+    ctrl, token = makeApp()
+    ics = (
+        b"BEGIN:VCALENDAR\r\n"
+        b"BEGIN:VEVENT\r\n"
+        b"DTSTART:20261103T150000Z\r\n"
+        b"END:VEVENT\r\n"
+        b"BEGIN:VEVENT\r\n"
+        b"DTSTART:20261104T150000Z\r\n"
+        b"DTEND:20261104T160000Z\r\n"
+        b"END:VEVENT\r\n"
+        b"END:VCALENDAR\r\n"
+    )
+    response = ctrl.handleUploadIcs({"token": token, "fileName": "cal.ics", "fileBytes": ics})
+    assert response.status == "ok"
+    assert "no end time" in response.data
+    slots = ctrl.handleGetSchedule({"token": token}).data["slots"]
+    assert len(slots) == 1
+
+
 def test_no_token_is_unauthenticated():
     ctrl, token = makeApp()
     assert ctrl.handleGetSchedule({}).status == "unauthenticated"
