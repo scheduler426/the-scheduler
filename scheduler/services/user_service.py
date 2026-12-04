@@ -15,7 +15,7 @@ from typing import Iterable
 from scheduler.domain.availability_schedule import AvailabilitySchedule
 from scheduler.domain.calendar_parser import CalendarParser
 from scheduler.domain.external_calendar_file import ExternalCalendarFile
-from scheduler.domain.field_rules import normalizeIlstuEmail, requirePassword, requirePersonName
+from scheduler.domain.field_rules import normalizeIlstuEmail, requirePassword, requirePersonName, validateProfileDescription
 from scheduler.domain.time_slot import TimeSlot
 from scheduler.domain.user import User
 from scheduler.infrastructure.auth_email_template_factory import AuthEmailTemplateFactory
@@ -74,6 +74,7 @@ class UserService:
         """Change the user's email, name, and bio. Raises when that email belongs to someone else."""
         user = self._requireUser(userId)
         email = self.prepareProfileEmail(userId, email)
+        validated_description = validateProfileDescription(description)
         self._userRepo.save(
             User(
                 userId,
@@ -82,7 +83,7 @@ class UserService:
                 firstName.strip(),
                 lastName.strip(),
                 user.allowEmailReminders,
-                description.strip(),
+                validated_description,
             )
         )
 
@@ -109,7 +110,7 @@ class UserService:
         return self._requireUser(userId)
 
     def getAvailabilitySchedule(self, userId: int) -> AvailabilitySchedule:
-        """Return the user's saved free slots. An unknown user still gets an empty schedule."""
+        """Return the user's saved blocked slots. An unknown user still gets an empty schedule."""
         if self._scheduleRepo is None:
             raise RuntimeError("AvailabilityScheduleRepository is required to read a schedule")
         return self._scheduleRepo.findByUserId(userId)
@@ -119,13 +120,13 @@ class UserService:
         return self.getAvailabilitySchedule(userId)
 
     def saveManualSchedule(self, userId: int, slots: Iterable[TimeSlot]) -> None:
-        """Replace the user's free slots with slots."""
+        """Replace the user's blocked slots with slots."""
         if self._scheduleRepo is None:
             raise RuntimeError("AvailabilityScheduleRepository is required to save a schedule")
         self._scheduleRepo.save(AvailabilitySchedule(userId, slots))
 
     def importIcsCalendar(self, userId: int, fileName: str, rawFileBytes: bytes) -> None:
-        """Replace the user's slots with the events in a calendar file.
+        """Replace the user's blocked slots with the events in a calendar file.
 
         fileName is kept with the bytes so the stored file has a name. Nothing
         is saved when the bytes are not a calendar.

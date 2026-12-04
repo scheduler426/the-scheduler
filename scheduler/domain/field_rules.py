@@ -16,6 +16,7 @@ import os
 
 MAX_GROUP_FILE_BYTES = 20 * 1024 * 1024
 GROUP_FILE_EXTENSIONS = {".txt", ".pdf", ".docx"}
+MAX_PROFILE_DESCRIPTION_LENGTH = 250
 
 
 def normalizeIlstuEmail(email: str) -> str:
@@ -125,3 +126,12 @@ def requireGroupFileSize(size: int) -> None:
     """Reject a file larger than 20 MiB."""
     if size > MAX_GROUP_FILE_BYTES:
         raise ValueError("Files must be 20 MiB or smaller")
+
+
+def validateProfileDescription(description: str) -> str:
+    """Return description when it does not exceed the character limit. Empty descriptions are allowed."""
+    if not description or not description.strip():
+        return ""
+    if len(description.strip()) > MAX_PROFILE_DESCRIPTION_LENGTH:
+        raise ValueError(f"Profile description cannot exceed {MAX_PROFILE_DESCRIPTION_LENGTH} characters")
+    return description.strip()

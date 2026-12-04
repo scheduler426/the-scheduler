@@ -11,7 +11,7 @@ from scheduler.cli.session_state import SessionState
 from scheduler.controllers.auth_controller import AuthController
 from scheduler.controllers.response import Response
 from scheduler.controllers.user_controller import UserController
-from scheduler.domain.field_rules import requireEndAfterStart, requirePassword, requirePersonName
+from scheduler.domain.field_rules import requireEndAfterStart, requirePassword, requirePersonName, validateProfileDescription, MAX_PROFILE_DESCRIPTION_LENGTH
 from scheduler.domain.time_slot import TimeSlot as DomainTimeSlot
 from scheduler.services.authentication_service import AuthenticationError
 
@@ -84,12 +84,22 @@ class ProfileMenu(BaseMenu):
             lambda raw: requirePersonName(raw, "Last name"),
             allow_empty=True,
         )
-        desc_input = self.io.prompt_string(f"Bio / Description [{current_data['description']}]")
+
+        while True:
+            desc_input = self.io.prompt_string(f"Bio / Description (max {MAX_PROFILE_DESCRIPTION_LENGTH} chars, or press Enter to skip) [{current_data['description']}]")
+            if not desc_input:
+                updated_description = current_data["description"]
+                break
+            char_count = len(desc_input)
+            if char_count > MAX_PROFILE_DESCRIPTION_LENGTH:
+                self.io.print_output(f"Description is {char_count} characters (max {MAX_PROFILE_DESCRIPTION_LENGTH}). Please shorten it or press Enter to cancel.")
+                continue
+            updated_description = desc_input
+            break
 
         updated_email = email_input or current_data["email"]
         updated_first = first_name_input or current_data["firstName"]
         updated_last = last_name_input or current_data["lastName"]
-        updated_description = desc_input or current_data["description"]
 
         if not show_result(
             self.io,
@@ -161,16 +171,32 @@ class ProfileMenu(BaseMenu):
             elif choice == 2:
                 self._handle_manual_edit_schedule(token)
             elif choice == 3:
-                show_result(
-                    self.io,
-                    self.user_controller.handleUpdateSchedule({"token": token, "slots": []}),
-                    "Schedule cleared.",
-                )
+                self._handle_clear_schedule_flow(token)
             elif choice == 4:
                 self._handle_ics_import_flow()
             elif choice == 5:
                 return
 
+    def _handle_clear_schedule_flow(self, token: str) -> None:
+        self.io.print_output(
+            "WARNING: Clearing your availability schedule is permanent.\n"
+            "All of your saved time slots will be erased."
+        )
+        confirm = self.io.prompt_choice(
+            [
+                "Yes, permanently clear my availability schedule",
+                "Cancel",
+            ]
+        )
+        if confirm != 1:
+            self.io.print_output("Schedule clear cancelled.")
+            return
+
+        show_result(
+            self.io,
+            self.user_controller.handleUpdateSchedule({"token": token, "slots": []}),
+            "Schedule cleared.",
+        )
     def _handle_view_schedule(self, token: str) -> None:
         result = self.user_controller.handleGetSchedule({"token": token})
         if result.status != Response.OK:
@@ -278,7 +304,7 @@ class ProfileMenu(BaseMenu):
 
             action = self.io.prompt_choice(
                 [
-                    "Add Available Time Slot",
+                    "Add Blocked Time Slot",
                     "Remove a Time Slot",
                     "Save Changes",
                     "Cancel Without Saving",

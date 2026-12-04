@@ -153,8 +153,6 @@ class GroupMenu(BaseMenu):
         choice = self.io.prompt_choice(
             [
                 "Invite User via Email",
-                "Accept Group Invitation",
-                "Decline Group Invitation",
                 "Remove Member from Group",
                 "Leave Group",
                 "Back",
@@ -173,26 +171,6 @@ class GroupMenu(BaseMenu):
                 "Invitation sent.",
             )
         elif choice == 2:
-            inv_token = self.io.prompt_string("Invitation Token (or press Enter to cancel)")
-            if not inv_token:
-                self.io.print_output("Accept invitation cancelled.")
-                return
-            show_result(
-                self.io,
-                self.membership_controller.handleAcceptInvite({"token": token, "inviteToken": inv_token}),
-                "Invitation accepted.",
-            )
-        elif choice == 3:
-            inv_token = self.io.prompt_string("Invitation Token (or press Enter to cancel)")
-            if not inv_token:
-                self.io.print_output("Decline invitation cancelled.")
-                return
-            show_result(
-                self.io,
-                self.membership_controller.handleDeclineInvite({"token": token, "inviteToken": inv_token}),
-                "Invitation declined.",
-            )
-        elif choice == 4:
             target_id = self.io.prompt_optional_int("Target User ID to remove")
             if target_id is None:
                 self.io.print_output("Member removal cancelled.")
@@ -204,7 +182,7 @@ class GroupMenu(BaseMenu):
                 ),
                 "Member removed.",
             )
-        elif choice == 5:
+        elif choice == 3:
             if show_result(
                 self.io,
                 self.membership_controller.handleLeaveGroup({"token": token, "groupId": group_id}),

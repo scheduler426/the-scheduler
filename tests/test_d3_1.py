@@ -5,6 +5,7 @@ from datetime import datetime
 import pytest
 
 from scheduler.application import buildApplication
+from scheduler.domain.meeting_generator import MeetingGenerator
 from scheduler.infrastructure.duckdb_connection import DuckDBConnection
 from scheduler.infrastructure.ics_parser import IcsParser
 from scheduler.repositories.availability_schedule_repository import AvailabilityScheduleRepository
@@ -86,6 +87,29 @@ def test_folded_line_and_missing_dtend():
     slots = IcsParser().parseToSlots(ics)
     assert len(slots) == 1
     assert slots[0].endTime.hour == 16
+
+
+def test_imported_event_is_treated_as_blocked_time():
+    # The imported 15:00-16:00 event must be excluded from meeting suggestions.
+    service, userId = makeService()
+    service.importIcsCalendar(userId, "cal.ics", ICS)
+    schedule = service.getUserAvailability(userId)
+
+    generator = MeetingGenerator()
+    generator.setMeetingConstraints(
+        windowStart=datetime(2026, 11, 3, 9, 0),
+        windowEnd=datetime(2026, 11, 3, 17, 0),
+        durationMinutes=60,
+        stepMinutes=60,
+        cadence="once",
+    )
+    suggestions = generator.generateMeetingSuggestions([schedule])
+
+    assert suggestions
+    assert all(
+        not (slot.startTime < datetime(2026, 11, 3, 16, 0) and slot.endTime > datetime(2026, 11, 3, 15, 0))
+        for slot in suggestions
+    )
 
 
 def test_duration_sets_the_end_when_dtend_is_missing():

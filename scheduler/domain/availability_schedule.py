@@ -1,4 +1,4 @@
-"""The times one user has marked as free.
+"""The times one user has marked as blocked/unavailable.
 
 AvailabilitySchedule holds TimeSlot values. UserService and
 AvailabilityScheduleRepository move that list to and from storage.
@@ -13,26 +13,26 @@ from scheduler.domain.time_slot import TimeSlot
 
 
 class AvailabilitySchedule:
-    """In-memory free slots for one user id.
+    """In-memory blocked slots for one user id.
 
     Reading returns a copy. Updating replaces the whole list, and clearing
     empties it. Callers persist the result through the schedule repository.
     """
-    def __init__(self, userId: Optional[int], availableSlots: Optional[Iterable[TimeSlot]] = None):
+    def __init__(self, userId: Optional[int], blockedSlots: Optional[Iterable[TimeSlot]] = None):
         self._userId = userId
-        self._availableSlots: list[TimeSlot] = list(availableSlots or [])
+        self._blockedSlots: list[TimeSlot] = list(blockedSlots or [])
 
     @property
     def userId(self) -> Optional[int]:
         return self._userId
 
     def retrieveAvailabilitySchedule(self) -> list[TimeSlot]:
-        """Return a copy of the free slots."""
-        return list(self._availableSlots)
+        """Return a copy of the blocked slots."""
+        return list(self._blockedSlots)
 
     def updateAvailabilitySchedule(self, slots: Iterable[TimeSlot]) -> None:
         """Replace every stored slot with slots."""
-        self._availableSlots = list(slots)
+        self._blockedSlots = list(slots)
 
     def clearAvailabilitySchedule(self) -> None:
-        self._availableSlots.clear()
+        self._blockedSlots.clear()
