@@ -10,6 +10,7 @@ from scheduler.infrastructure.session_manager import SessionManager
 from scheduler.infrastructure.token_provider import TokenProvider
 
 ADA = {"email": "ada@ilstu.edu", "password": "secret12", "firstName": "Ada", "lastName": "Lovelace"}
+GRACE = {"email": "grace@ilstu.edu", "password": "secret34", "firstName": "Grace", "lastName": "Hopper"}
 
 
 @pytest.fixture
@@ -97,6 +98,18 @@ def test_updateProfileMissingFieldIsInvalid(app, missing):
     response = app.userController.handleUpdateProfile(request)
     assert response.status == "invalid"
     assert response.message == f"{missing} is required"
+
+
+def test_updateProfileRejectsEmailInUseByAnotherAccount(app):
+    app.userController.handleRegisterUser(ADA)
+    app.userController.handleRegisterUser(GRACE)
+    graceToken = login(app, GRACE["email"], GRACE["password"])
+    request = {"token": graceToken, "email": ADA["email"], "firstName": "Grace", "lastName": "Hopper"}
+    response = app.userController.handleUpdateProfile(request)
+    assert response.status == "invalid"
+    assert response.message == "Email is already in use by another account"
+    row = app.database.sql("SELECT email FROM users WHERE firstName = 'Grace'").fetchone()
+    assert row == (GRACE["email"],)
 
 
 def test_deleteAccountMissingPasswordIsInvalid(app):

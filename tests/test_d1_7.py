@@ -38,7 +38,7 @@ def test_forgotPasswordNeedsEmail(app):
 
 def test_resetWithPrintedToken(app, capsys):
     app.passwordRecoveryController.handleForgotPassword({"email": "ada@ilstu.edu"})
-    token = re.search(r"reset your scheduler password: (\S+)", capsys.readouterr().out).group(1)
+    token = re.search(r"Your reset code is (\S+)", capsys.readouterr().out).group(1)
     response = app.passwordRecoveryController.handleResetPassword({"token": token, "newPassword": "newpass1"})
     assert response.status == "ok" and response.data is None
     oldLogin = app.authController.handleLogin({"email": "ada@ilstu.edu", "password": "secret12"})
@@ -55,14 +55,14 @@ def test_resetWithLoginTokenIsInvalid(app):
 
 def test_resetWithWeakPasswordIsInvalid(app, capsys):
     app.passwordRecoveryController.handleForgotPassword({"email": "ada@ilstu.edu"})
-    token = re.search(r"reset your scheduler password: (\S+)", capsys.readouterr().out).group(1)
+    token = re.search(r"Your reset code is (\S+)", capsys.readouterr().out).group(1)
     response = app.passwordRecoveryController.handleResetPassword({"token": token, "newPassword": "short"})
     assert response.status == "invalid"
 
 
 def test_resetForDeletedUserIsNotFound(app, capsys):
     app.passwordRecoveryController.handleForgotPassword({"email": "ada@ilstu.edu"})
-    token = re.search(r"reset your scheduler password: (\S+)", capsys.readouterr().out).group(1)
+    token = re.search(r"Your reset code is (\S+)", capsys.readouterr().out).group(1)
     loginToken = app.authController.handleLogin({"email": "ada@ilstu.edu", "password": "secret12"}).data["token"]
     app.userController.handleDeleteAccount({"token": loginToken, "password": "secret12"})
     response = app.passwordRecoveryController.handleResetPassword({"token": token, "newPassword": "newpass1"})
