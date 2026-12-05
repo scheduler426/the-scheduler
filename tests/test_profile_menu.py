@@ -1,6 +1,8 @@
 from datetime import date, datetime, time, timedelta
 from unittest.mock import Mock
 
+import pytest
+
 from scheduler.cli.profile_menu import (
     ProfileMenu,
     clusterEntriesByDateGap,
@@ -217,6 +219,27 @@ class RejectingUserController:
     # Fails the test if the oversized file ever reaches the controller
     def handleUploadIcs(self, request):
         raise AssertionError("handleUploadIcs should not be called for an oversized file")
+
+
+@pytest.mark.parametrize("quote", ['"', "'"])
+def test_ics_import_accepts_matching_quotes_around_path(tmp_path, quote):
+    ics_path = tmp_path / "calendar.ics"
+    file_bytes = b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n"
+    ics_path.write_bytes(file_bytes)
+
+    io = RecordingIO()
+    io.string_inputs = [f"{quote}{ics_path}{quote}"]
+    session_state = SessionState()
+    session_state.set_token("test-token")
+    user_controller = Mock()
+    user_controller.handleUploadIcs.return_value = Response(Response.OK)
+    menu = ProfileMenu(io, session_state, user_controller, None)
+
+    menu._handle_ics_import_flow()
+
+    user_controller.handleUploadIcs.assert_called_once_with(
+        {"token": "test-token", "fileName": "calendar.ics", "fileBytes": file_bytes}
+    )
 
 
 def test_ics_import_rejects_oversized_file_before_upload(tmp_path, monkeypatch):
