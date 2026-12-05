@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, time
+from datetime import date, datetime, time
 from pathlib import Path
 
 from scheduler.cli.base_menu import BaseMenu
@@ -14,6 +14,40 @@ from scheduler.controllers.user_controller import UserController
 from scheduler.domain.field_rules import requireEndAfterStart, requireGroupFileSize, requirePassword, requirePersonName, validateProfileDescription, MAX_PROFILE_DESCRIPTION_LENGTH
 from scheduler.domain.time_slot import TimeSlot as DomainTimeSlot
 from scheduler.services.authentication_service import AuthenticationError
+
+MAX_SCHEDULE_CLUSTER_GAP_DAYS = 14
+MIN_SCHEDULE_CLUSTER_OVERLAP_RATIO = 0.5
+
+
+def clusterEntriesByDateGap(
+    entries: list[dict], maxGapDays: int = MAX_SCHEDULE_CLUSTER_GAP_DAYS
+) -> list[list[dict]]:
+    """Split date-sorted entries into clusters wherever consecutive entries are more than maxGapDays apart.
+
+    This keeps same-time-of-day entries from different terms or years (e.g. a
+    recurring Spring 2013 slot and a Spring 2027 slot) from being treated as
+    one continuous series.
+    """
+    sortedEntries = sorted(entries, key=lambda entry: entry["startTime"])
+    clusters: list[list[dict]] = []
+    for entry in sortedEntries:
+        entryDate = entry["startTime"].date()
+        if clusters and (entryDate - clusters[-1][-1]["startTime"].date()).days <= maxGapDays:
+            clusters[-1].append(entry)
+        else:
+            clusters.append([entry])
+    return clusters
+
+
+def computeDateRangeOverlapRatio(rangeA: tuple[date, date], rangeB: tuple[date, date]) -> float:
+    """Return the overlap between two inclusive date ranges as a fraction of the shorter range's length."""
+    overlapStart = max(rangeA[0], rangeB[0])
+    overlapEnd = min(rangeA[1], rangeB[1])
+    overlapDays = (overlapEnd - overlapStart).days + 1
+    if overlapDays <= 0:
+        return 0.0
+    shorterSpanDays = min((rangeA[1] - rangeA[0]).days, (rangeB[1] - rangeB[0]).days) + 1
+    return overlapDays / shorterSpanDays
 
 
 @dataclass
@@ -262,32 +296,33 @@ class ProfileMenu(BaseMenu):
             summaries.append((start, summary, entries))
 
         for entries in occurrence_groups.values():
-            entries.sort(key=lambda entry: entry["startTime"])
-            dates = [entry["startTime"].date() for entry in entries]
-            first_date, last_date = dates[0], dates[-1]
-            if len(dates) > 1 and (last_date - first_date).days == len(dates) - 1:
-                add_summary("daily", entries, last_date.isoformat())
-                continue
+            for dateCluster in clusterEntriesByDateGap(entries):
+                dates = [entry["startTime"].date() for entry in dateCluster]
+                first_date, last_date = dates[0], dates[-1]
+                if len(dates) > 1 and (last_date - first_date).days == len(dates) - 1:
+                    add_summary("daily", dateCluster, last_date.isoformat())
+                    continue
 
-            weeks_by_weekday: dict[int, set[tuple[int, int]]] = {}
-            for entry in entries:
-                start = entry["startTime"]
-                iso_week = start.isocalendar()
-                weeks_by_weekday.setdefault(start.weekday(), set()).add(
-                    (iso_week[0], iso_week[1])
+                weeks_by_weekday: dict[int, set[tuple[int, int]]] = {}
+                for entry in dateCluster:
+                    start = entry["startTime"]
+                    iso_week = start.isocalendar()
+                    weeks_by_weekday.setdefault(start.weekday(), set()).add(
+                        (iso_week[0], iso_week[1])
+                    )
+                repeats_weekly = all(
+                    len(weeks) > 1 for weeks in weeks_by_weekday.values()
                 )
-            repeats_weekly = all(
-                len(weeks) > 1 for weeks in weeks_by_weekday.values()
-            )
-            if len(dates) > 1 and repeats_weekly:
-                add_summary("weekly", entries, last_date.isoformat())
-                continue
+                if len(dates) > 1 and repeats_weekly:
+                    add_summary("weekly", dateCluster, last_date.isoformat())
+                    continue
 
-            for entry in entries:
-                add_summary("once", [entry])
+                for entry in dateCluster:
+                    add_summary("once", [entry])
 
         for (cadence, _, _), entries in recurring_groups.items():
-            add_summary(cadence, entries, "Ongoing")
+            for dateCluster in clusterEntriesByDateGap(entries):
+                add_summary(cadence, dateCluster, "Ongoing")
 
         return sorted(summaries, key=lambda item: item[0])
 
