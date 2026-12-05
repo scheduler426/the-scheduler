@@ -48,6 +48,9 @@ class UserController:
     def handleUpdateSchedule(self, request: dict) -> Response:
         return respond(lambda: self._updateSchedule(request))
 
+    def handleAddScheduleSlots(self, request: dict) -> Response:
+        return respond(lambda: self._addScheduleSlots(request))
+
     def handleUploadIcs(self, request: dict) -> Response:
         return respond(lambda: self._uploadIcs(request))
 
@@ -87,6 +90,15 @@ class UserController:
 
     def _updateSchedule(self, request: dict) -> None:
         session = self._authService.requireSession(request.get("token"))
+        slots = self._parseSlots(request)
+        self._userService.saveManualSchedule(session.userId, slots)
+
+    def _addScheduleSlots(self, request: dict) -> None:
+        session = self._authService.requireSession(request.get("token"))
+        slots = self._parseSlots(request)
+        self._userService.addBlockedScheduleSlots(session.userId, slots)
+
+    def _parseSlots(self, request: dict) -> list[TimeSlot]:
         (rawSlots,) = self._required(request, "slots")
         if not isinstance(rawSlots, list):
             raise ValueError("slots must be a list")
@@ -98,7 +110,7 @@ class UserController:
                 if slot.get(key) is None:
                     raise ValueError(f"{key} is required")
             slots.append(TimeSlot(slot["startTime"], slot["endTime"], slot["cadence"]))
-        self._userService.saveManualSchedule(session.userId, slots)
+        return slots
 
     def _uploadIcs(self, request: dict) -> str | None:
         session = self._authService.requireSession(request.get("token"))

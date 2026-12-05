@@ -299,6 +299,7 @@ class ProfileMenu(BaseMenu):
             TimeSlot(index, slot.startTime, slot.endTime, slot.cadence)
             for index, slot in enumerate(domain_slots, start=1)
         ]
+        original_slots = list(slots)
         while True:
             self.io.print_output("=== Edit Availability Schedule ===")
             schedule_slots = [
@@ -382,15 +383,21 @@ class ProfileMenu(BaseMenu):
                 else:
                     self.io.print_output("Invalid summary number.")
             elif action == 3:
-                payload = [
-                    {"startTime": slot.start_time, "endTime": slot.end_time, "cadence": slot.cadence}
-                    for slot in slots
-                ]
-                if show_result(
-                    self.io,
-                    self.user_controller.handleUpdateSchedule({"token": token, "slots": payload}),
-                    "Schedule saved.",
-                ):
+                any_removed = any(slot not in slots for slot in original_slots)
+                if any_removed:
+                    payload = [
+                        {"startTime": slot.start_time, "endTime": slot.end_time, "cadence": slot.cadence}
+                        for slot in slots
+                    ]
+                    result = self.user_controller.handleUpdateSchedule({"token": token, "slots": payload})
+                else:
+                    added_slots = [slot for slot in slots if slot not in original_slots]
+                    payload = [
+                        {"startTime": slot.start_time, "endTime": slot.end_time, "cadence": slot.cadence}
+                        for slot in added_slots
+                    ]
+                    result = self.user_controller.handleAddScheduleSlots({"token": token, "slots": payload})
+                if show_result(self.io, result, "Schedule saved."):
                     return
             elif action == 4:
                 self.io.print_output("Schedule changes discarded.")

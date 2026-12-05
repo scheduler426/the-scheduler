@@ -213,6 +213,69 @@ def test_removed_slots_are_persisted_only_when_save_changes_is_selected():
     )
 
 
+def test_adding_a_slot_and_saving_appends_without_replacing_existing_schedule():
+    io = Mock()
+    io.prompt_choice.side_effect = [1, 1, 3]  # Add Blocked Time Slot, ONCE, Save Changes
+    io.prompt_optional_date_time.side_effect = [
+        datetime(2026, 12, 10, 9),
+        datetime(2026, 12, 10, 10),
+    ]
+    user_controller = Mock()
+    user_controller.fetchScheduleSlots.return_value = [
+        TimeSlot(datetime(2026, 12, 3, 14), datetime(2026, 12, 3, 15, 15))
+    ]
+    user_controller.handleAddScheduleSlots.return_value = Response(Response.OK, data={})
+    menu = ProfileMenu(io, SessionState(), user_controller, Mock())
+
+    menu._handle_manual_edit_schedule("test-token")
+
+    user_controller.handleAddScheduleSlots.assert_called_once_with(
+        {
+            "token": "test-token",
+            "slots": [
+                {
+                    "startTime": datetime(2026, 12, 10, 9),
+                    "endTime": datetime(2026, 12, 10, 10),
+                    "cadence": "once",
+                }
+            ],
+        }
+    )
+    user_controller.handleUpdateSchedule.assert_not_called()
+
+
+def test_adding_and_removing_a_slot_then_saving_uses_full_replace():
+    io = Mock()
+    io.prompt_choice.side_effect = [1, 1, 2, 3]  # Add, ONCE, Remove, Save Changes
+    io.prompt_optional_date_time.side_effect = [
+        datetime(2026, 12, 10, 9),
+        datetime(2026, 12, 10, 10),
+    ]
+    io.prompt_optional_int.return_value = 1  # remove the originally-saved slot
+    user_controller = Mock()
+    user_controller.fetchScheduleSlots.return_value = [
+        TimeSlot(datetime(2026, 12, 3, 14), datetime(2026, 12, 3, 15, 15))
+    ]
+    user_controller.handleUpdateSchedule.return_value = Response(Response.OK, data={})
+    menu = ProfileMenu(io, SessionState(), user_controller, Mock())
+
+    menu._handle_manual_edit_schedule("test-token")
+
+    user_controller.handleUpdateSchedule.assert_called_once_with(
+        {
+            "token": "test-token",
+            "slots": [
+                {
+                    "startTime": datetime(2026, 12, 10, 9),
+                    "endTime": datetime(2026, 12, 10, 10),
+                    "cadence": "once",
+                }
+            ],
+        }
+    )
+    user_controller.handleAddScheduleSlots.assert_not_called()
+
+
 def test_invalid_recurring_slot_returns_to_edit_schedule_menu():
     io = Mock()
     io.prompt_choice.side_effect = [1, 2, 4]
