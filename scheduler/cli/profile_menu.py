@@ -11,7 +11,7 @@ from scheduler.cli.session_state import SessionState
 from scheduler.controllers.auth_controller import AuthController
 from scheduler.controllers.response import Response
 from scheduler.controllers.user_controller import UserController
-from scheduler.domain.field_rules import requireEndAfterStart, requirePassword, requirePersonName, validateProfileDescription, MAX_PROFILE_DESCRIPTION_LENGTH
+from scheduler.domain.field_rules import requireEndAfterStart, requireGroupFileSize, requirePassword, requirePersonName, validateProfileDescription, MAX_PROFILE_DESCRIPTION_LENGTH
 from scheduler.domain.time_slot import TimeSlot as DomainTimeSlot
 from scheduler.services.authentication_service import AuthenticationError
 
@@ -212,6 +212,14 @@ class ProfileMenu(BaseMenu):
         self.io.print_output("\n".join(lines))
 
     def _format_schedule_slots(self, slots: list[dict]) -> list[str]:
+        return [
+            summary
+            for _, summary, _ in self._group_schedule_slots(slots)
+        ]
+
+    def _group_schedule_slots(
+        self, slots: list[dict]
+    ) -> list[tuple[datetime, str, list[dict]]]:
         weekday_codes = ("M", "Tu", "W", "Th", "F", "Sa", "Su")
         occurrence_groups: dict[tuple[time, time], list[dict]] = {}
         recurring_groups: dict[tuple[str, time, time], list[dict]] = {}
@@ -226,7 +234,7 @@ class ProfileMenu(BaseMenu):
                 key = (slot["cadence"], start.time(), end.time())
                 recurring_groups.setdefault(key, []).append(slot)
 
-        summaries: list[tuple[datetime, str]] = []
+        summaries: list[tuple[datetime, str, list[dict]]] = []
 
         def add_summary(
             cadence: str,
@@ -251,7 +259,7 @@ class ProfileMenu(BaseMenu):
                 f"Days: {days} | Time: {start.strftime('%I:%M %p')} - "
                 f"{end.strftime('%I:%M %p')}"
             )
-            summaries.append((start, summary))
+            summaries.append((start, summary, entries))
 
         for entries in occurrence_groups.values():
             entries.sort(key=lambda entry: entry["startTime"])
@@ -281,8 +289,7 @@ class ProfileMenu(BaseMenu):
         for (cadence, _, _), entries in recurring_groups.items():
             add_summary(cadence, entries, "Ongoing")
 
-        summaries.sort(key=lambda item: item[0])
-        return [summary for _, summary in summaries]
+        return sorted(summaries, key=lambda item: item[0])
 
     def _handle_manual_edit_schedule(self, token: str) -> None:
         ok, domain_slots = self._call(lambda: self.user_controller.fetchScheduleSlots(token))
@@ -294,13 +301,23 @@ class ProfileMenu(BaseMenu):
         ]
         while True:
             self.io.print_output("=== Edit Availability Schedule ===")
+            schedule_slots = [
+                {
+                    "startTime": slot.start_time,
+                    "endTime": slot.end_time,
+                    "cadence": slot.cadence,
+                    "slotIndex": index,
+                }
+                for index, slot in enumerate(slots)
+            ]
+            summaries = self._group_schedule_slots(schedule_slots)
             if not slots:
                 self.io.print_output("Current Slots: (None)")
             else:
-                for idx, slot in enumerate(slots, start=1):
-                    self.io.print_output(
-                        f"  [{idx}] {slot.start_time} to {slot.end_time} ({slot.cadence})"
-                    )
+                self.io.print_output(
+                    "Current Slots:\n"
+                    + "\n".join(f"  {summary}" for _, summary, _ in summaries)
+                )
 
             action = self.io.prompt_choice(
                 [
@@ -332,7 +349,7 @@ class ProfileMenu(BaseMenu):
                         DomainTimeSlot(start_time, end_time, cadence)
                     except ValueError as error:
                         self.io.print_output(str(error))
-                        continue
+                        break
                     next_id = max((slot.slot_id for slot in slots), default=0) + 1
                     slots.append(TimeSlot(next_id, start_time, end_time, cadence))
                     break
@@ -340,15 +357,30 @@ class ProfileMenu(BaseMenu):
                 if not slots:
                     self.io.print_output("No slots available to remove.")
                     continue
-                slot_num = self.io.prompt_optional_int(f"Enter slot number to remove (1-{len(slots)})")
-                if slot_num is None:
+                for idx, (_, summary, _) in enumerate(summaries, start=1):
+                    self.io.print_output(f"  [{idx}] {summary}")
+                group_num = self.io.prompt_optional_int(
+                    f"Enter summary number to remove (1-{len(summaries)})"
+                )
+                if group_num is None:
                     self.io.print_output("Slot removal cancelled.")
                     continue
-                if 1 <= slot_num <= len(slots):
-                    removed = slots.pop(slot_num - 1)
-                    self.io.print_output(f"Removed {removed.start_time} to {removed.end_time}.")
+                if 1 <= group_num <= len(summaries):
+                    _, summary, entries = summaries[group_num - 1]
+                    removed_indices = {entry["slotIndex"] for entry in entries}
+                    slots = [
+                        slot
+                        for index, slot in enumerate(slots)
+                        if index not in removed_indices
+                    ]
+                    count = len(removed_indices)
+                    occurrence_word = "occurrence" if count == 1 else "occurrences"
+                    self.io.print_output(
+                        f"Marked {count} saved {occurrence_word} for removal: {summary}. "
+                        "Choose Save Changes to apply."
+                    )
                 else:
-                    self.io.print_output("Invalid slot number.")
+                    self.io.print_output("Invalid summary number.")
             elif action == 3:
                 payload = [
                     {"startTime": slot.start_time, "endTime": slot.end_time, "cadence": slot.cadence}
@@ -406,6 +438,11 @@ class ProfileMenu(BaseMenu):
             try:
                 file_bytes = path.read_bytes()
             except OSError as error:
+                self.io.print_output(str(error))
+                continue
+            try:
+                requireGroupFileSize(len(file_bytes))
+            except ValueError as error:
                 self.io.print_output(str(error))
                 continue
             if show_result(

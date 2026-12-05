@@ -172,6 +172,74 @@ def test_weekly_rrule_expands_to_individual_class_occurrences(
     assert all(slot.cadence == "once" for slot in slots)
 
 
+def test_event_missing_end_and_duration_warns_instead_of_silently_dropping():
+    ics = (
+        b"BEGIN:VCALENDAR\r\n"
+        b"BEGIN:VEVENT\r\n"
+        b"SUMMARY:No end time\r\n"
+        b"DTSTART:20261103T150000Z\r\n"
+        b"END:VEVENT\r\n"
+        b"BEGIN:VEVENT\r\n"
+        b"DTSTART:20261104T150000Z\r\n"
+        b"DTEND:20261104T160000Z\r\n"
+        b"END:VEVENT\r\n"
+        b"END:VCALENDAR\r\n"
+    )
+    parser = IcsParser()
+    slots = parser.parseToSlots(ics)
+    assert len(slots) == 1
+    assert slots[0].startTime.day == 4
+    assert len(parser.importWarnings) == 1
+    assert "No end time" in parser.importWarnings[0]
+
+
+def test_unsupported_recurrence_without_duration_also_warns():
+    ics = (
+        b"BEGIN:VCALENDAR\r\n"
+        b"BEGIN:VEVENT\r\n"
+        b"DTSTART:20261103T150000Z\r\n"
+        b"RRULE:FREQ=MONTHLY\r\n"
+        b"END:VEVENT\r\n"
+        b"END:VCALENDAR\r\n"
+    )
+    parser = IcsParser()
+    with pytest.raises(ValueError):
+        parser.parseToSlots(ics)
+    assert len(parser.importWarnings) == 1
+
+
+def test_event_fully_missing_end_time_raises_when_it_is_the_only_event():
+    ics = (
+        b"BEGIN:VCALENDAR\r\n"
+        b"BEGIN:VEVENT\r\n"
+        b"DTSTART:20261103T150000Z\r\n"
+        b"END:VEVENT\r\n"
+        b"END:VCALENDAR\r\n"
+    )
+    with pytest.raises(ValueError):
+        IcsParser().parseToSlots(ics)
+
+
+def test_import_surfaces_warning_through_the_service():
+    service, userId = makeService()
+    ics = (
+        b"BEGIN:VCALENDAR\r\n"
+        b"BEGIN:VEVENT\r\n"
+        b"DTSTART:20261103T150000Z\r\n"
+        b"END:VEVENT\r\n"
+        b"BEGIN:VEVENT\r\n"
+        b"DTSTART:20261104T150000Z\r\n"
+        b"DTEND:20261104T160000Z\r\n"
+        b"END:VEVENT\r\n"
+        b"END:VCALENDAR\r\n"
+    )
+    warnings = service.importIcsCalendar(userId, "cal.ics", ics)
+    assert len(warnings) == 1
+    assert "no end time" in warnings[0]
+    slots = service.getAvailabilitySchedule(userId).retrieveAvailabilitySchedule()
+    assert len(slots) == 1
+
+
 def test_import_weekly_rrule_persists_each_occurrence():
     service, userId = makeService()
     ics = (

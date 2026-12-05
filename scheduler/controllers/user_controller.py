@@ -100,12 +100,15 @@ class UserController:
             slots.append(TimeSlot(slot["startTime"], slot["endTime"], slot["cadence"]))
         self._userService.saveManualSchedule(session.userId, slots)
 
-    def _uploadIcs(self, request: dict) -> None:
+    def _uploadIcs(self, request: dict) -> str | None:
         session = self._authService.requireSession(request.get("token"))
         fileName, fileBytes = self._required(request, "fileName", "fileBytes")
         if not isinstance(fileBytes, bytes):
             raise ValueError("fileBytes must be bytes")
-        self._userService.importIcsCalendar(session.userId, fileName, fileBytes)
+        warnings = self._userService.importIcsCalendar(session.userId, fileName, fileBytes)
+        if warnings:
+            return "Calendar imported. " + " ".join(warnings)
+        return None
 
     def _changePassword(self, request: dict) -> None:
         session = self._authService.requireSession(request.get("token"))
