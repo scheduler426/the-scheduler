@@ -107,13 +107,16 @@ class IcsParser(CalendarParser):
             return None
         return length
 
-    # Make one one-time slot for each event occurrence
+    # Make one one-time slot for each event occurrence. Events with neither a DTEND
+    # nor a DURATION, and that are not a supported recurrence, are recorded in
+    # importWarnings instead of being silently dropped.
     def parseToSlots(self, fileBytes: bytes) -> list[TimeSlot]:
+        self.importWarnings: list[str] = []
         slots = []
-        start = end = duration = recurrenceRule = None
+        start = end = duration = recurrenceRule = summary = None
         for line in self._unfold(fileBytes):
             if line.startswith("BEGIN:VEVENT"):
-                start = end = duration = recurrenceRule = None
+                start = end = duration = recurrenceRule = summary = None
             elif line.startswith("DTSTART"):
                 start = self._toDatetime(line.split(":", 1)[1])
             elif line.startswith("DTEND"):
@@ -122,6 +125,8 @@ class IcsParser(CalendarParser):
                 duration = self._toDuration(line.split(":", 1)[1])
             elif line.startswith("RRULE:"):
                 recurrenceRule = line.split(":", 1)[1]
+            elif line.startswith("SUMMARY"):
+                summary = line.split(":", 1)[1] if ":" in line else None
             elif line.startswith("END:VEVENT"):
                 if start is None:
                     continue
@@ -137,6 +142,11 @@ class IcsParser(CalendarParser):
                     end = start + duration
                 if end is not None:
                     slots.append(TimeSlot(start, end, "once"))
+                else:
+                    label = summary or start.strftime("%Y-%m-%d %H:%M")
+                    self.importWarnings.append(
+                        f'Skipped event "{label}": it has no end time (no DTEND or DURATION).'
+                    )
         if not slots:
             raise ValueError("The calendar has no events with a start and end time")
         return slots

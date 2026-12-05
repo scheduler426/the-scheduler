@@ -11,7 +11,7 @@ from scheduler.cli.session_state import SessionState
 from scheduler.controllers.auth_controller import AuthController
 from scheduler.controllers.response import Response
 from scheduler.controllers.user_controller import UserController
-from scheduler.domain.field_rules import requireEndAfterStart, requirePassword, requirePersonName, validateProfileDescription, MAX_PROFILE_DESCRIPTION_LENGTH
+from scheduler.domain.field_rules import requireEndAfterStart, requireGroupFileSize, requirePassword, requirePersonName, validateProfileDescription, MAX_PROFILE_DESCRIPTION_LENGTH
 from scheduler.domain.time_slot import TimeSlot as DomainTimeSlot
 from scheduler.services.authentication_service import AuthenticationError
 
@@ -406,6 +406,11 @@ class ProfileMenu(BaseMenu):
             try:
                 file_bytes = path.read_bytes()
             except OSError as error:
+                self.io.print_output(str(error))
+                continue
+            try:
+                requireGroupFileSize(len(file_bytes))
+            except ValueError as error:
                 self.io.print_output(str(error))
                 continue
             if show_result(

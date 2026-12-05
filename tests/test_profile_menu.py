@@ -3,14 +3,19 @@ from datetime import datetime
 from scheduler.cli.profile_menu import ProfileMenu
 from scheduler.cli.session_state import SessionState
 from scheduler.controllers.response import Response
+from scheduler.domain import field_rules
 
 
 class RecordingIO:
     def __init__(self):
         self.messages = []
+        self.string_inputs = []
 
     def print_output(self, message):
         self.messages.append(message)
+
+    def prompt_string(self, label):
+        return self.string_inputs.pop(0)
 
 
 class ScheduleController:
@@ -108,3 +113,26 @@ def test_availability_schedule_infers_daily_and_shows_unbounded_recurrence():
         "Cadence: weekly | First held: 2026-12-07 | Last held: Ongoing | "
         "Days: M | Time: 02:00 PM - 03:00 PM",
     ]
+
+
+class RejectingUserController:
+    # Fails the test if the oversized file ever reaches the controller
+    def handleUploadIcs(self, request):
+        raise AssertionError("handleUploadIcs should not be called for an oversized file")
+
+
+def test_ics_import_rejects_oversized_file_before_upload(tmp_path, monkeypatch):
+    monkeypatch.setattr(field_rules, "MAX_GROUP_FILE_BYTES", 10)
+    ics_path = tmp_path / "big.ics"
+    ics_path.write_bytes(b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+
+    io = RecordingIO()
+    io.string_inputs = [str(ics_path), ""]
+    session_state = SessionState()
+    session_state.set_token("test-token")
+    menu = ProfileMenu(io, session_state, RejectingUserController(), None)
+
+    menu._handle_ics_import_flow()
+
+    assert "Files must be 20 MiB or smaller" in io.messages
+    assert ".ics import cancelled." in io.messages
