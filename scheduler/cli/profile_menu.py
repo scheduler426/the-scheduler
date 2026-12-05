@@ -588,6 +588,8 @@ class ProfileMenu(BaseMenu):
             if not file_path:
                 self.io.print_output(".ics import cancelled.")
                 return
+            if len(file_path) >= 2 and file_path[0] == file_path[-1] and file_path[0] in {"'", '"'}:
+                file_path = file_path[1:-1]
             path = Path(file_path)
             try:
                 file_bytes = path.read_bytes()
