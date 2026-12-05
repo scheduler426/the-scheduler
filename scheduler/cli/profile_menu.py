@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 from scheduler.cli.base_menu import BaseMenu
@@ -11,7 +11,18 @@ from scheduler.cli.session_state import SessionState
 from scheduler.controllers.auth_controller import AuthController
 from scheduler.controllers.response import Response
 from scheduler.controllers.user_controller import UserController
-from scheduler.domain.field_rules import requireEndAfterStart, requireGroupFileSize, requirePassword, requirePersonName, validateProfileDescription, MAX_PROFILE_DESCRIPTION_LENGTH
+from scheduler.domain.field_rules import (
+    requireDate,
+    requireEndAfterStart,
+    requireGroupFileSize,
+    requireLastHeldOnOrAfterFirstHeld,
+    requirePassword,
+    requirePersonName,
+    requireTime,
+    requireWeekdays,
+    validateProfileDescription,
+    MAX_PROFILE_DESCRIPTION_LENGTH,
+)
 from scheduler.domain.time_slot import TimeSlot as DomainTimeSlot
 from scheduler.services.authentication_service import AuthenticationError
 
@@ -364,31 +375,22 @@ class ProfileMenu(BaseMenu):
                 ]
             )
             if action == 1:
-                start_time = self.io.prompt_optional_date_time("Start Date & Time")
-                if start_time is None:
-                    self.io.print_output("Add time slot cancelled.")
+                occurrences = self._prompt_new_blocked_slot_occurrences()
+                if occurrences is None:
                     continue
-                end_time = self.io.prompt_optional_date_time(
-                    "End Date & Time",
-                    validate=lambda end: requireEndAfterStart(start_time, end),
-                )
-                if end_time is None:
-                    self.io.print_output("Add time slot cancelled.")
+                try:
+                    validated = [
+                        DomainTimeSlot(start, end, "once") for start, end in occurrences
+                    ]
+                except ValueError as error:
+                    self.io.print_output(str(error))
                     continue
-                while True:
-                    cadence_idx = self.io.prompt_choice(["ONCE", "WEEKLY", "Cancel"])
-                    if cadence_idx == 3:
-                        self.io.print_output("Add time slot cancelled.")
-                        break
-                    cadence = "once" if cadence_idx == 1 else "weekly"
-                    try:
-                        DomainTimeSlot(start_time, end_time, cadence)
-                    except ValueError as error:
-                        self.io.print_output(str(error))
-                        break
-                    next_id = max((slot.slot_id for slot in slots), default=0) + 1
-                    slots.append(TimeSlot(next_id, start_time, end_time, cadence))
-                    break
+                next_id = max((slot.slot_id for slot in slots), default=0) + 1
+                for domain_slot in validated:
+                    slots.append(
+                        TimeSlot(next_id, domain_slot.startTime, domain_slot.endTime, domain_slot.cadence)
+                    )
+                    next_id += 1
             elif action == 2:
                 if not slots:
                     self.io.print_output("No slots available to remove.")
@@ -437,6 +439,116 @@ class ProfileMenu(BaseMenu):
             elif action == 4:
                 self.io.print_output("Schedule changes discarded.")
                 return
+
+    def _prompt_new_blocked_slot_occurrences(self) -> list[tuple[datetime, datetime]] | None:
+        """Ask for a new blocked event's cadence, then its details. None means cancelled."""
+        cadence_idx = self.io.prompt_choice(["Weekly", "Once", "Cancel"])
+        if cadence_idx == 3:
+            self.io.print_output("Add time slot cancelled.")
+            return None
+        if cadence_idx == 1:
+            return self._prompt_weekly_blocked_slot()
+        return self._prompt_once_blocked_slot()
+
+    def _prompt_weekly_blocked_slot(self) -> list[tuple[datetime, datetime]] | None:
+        first_held = self.io.prompt_until_valid(
+            "First Held Date (YYYY-MM-DD, or press Enter to cancel)",
+            requireDate,
+            allow_empty=True,
+        )
+        if first_held is None:
+            self.io.print_output("Add time slot cancelled.")
+            return None
+        last_held = self.io.prompt_until_valid(
+            "Last Held Date (YYYY-MM-DD, or press Enter to cancel)",
+            lambda raw: self._validate_last_held(raw, first_held),
+            allow_empty=True,
+        )
+        if last_held is None:
+            self.io.print_output("Add time slot cancelled.")
+            return None
+        weekdays = self.io.prompt_until_valid(
+            "Days of Week (M/Tu/W/Th/F/Sa/Su, separated by '/'; e.g., Tu/Th; or press Enter to cancel)",
+            requireWeekdays,
+            allow_empty=True,
+        )
+        if weekdays is None:
+            self.io.print_output("Add time slot cancelled.")
+            return None
+        start_time = self.io.prompt_until_valid(
+            "Start Time (HH:MM, or press Enter to cancel)",
+            requireTime,
+            allow_empty=True,
+        )
+        if start_time is None:
+            self.io.print_output("Add time slot cancelled.")
+            return None
+        end_time = self.io.prompt_until_valid(
+            "End Time (HH:MM, or press Enter to cancel)",
+            lambda raw: self._validate_end_time(raw, start_time),
+            allow_empty=True,
+        )
+        if end_time is None:
+            self.io.print_output("Add time slot cancelled.")
+            return None
+
+        occurrences = [
+            (datetime.combine(current, start_time), datetime.combine(current, end_time))
+            for current in self._dates_between(first_held, last_held)
+            if current.weekday() in weekdays
+        ]
+        if not occurrences:
+            self.io.print_output(
+                "No matching dates between First Held and Last Held for the selected days."
+            )
+            return None
+        return occurrences
+
+    def _prompt_once_blocked_slot(self) -> list[tuple[datetime, datetime]] | None:
+        event_date = self.io.prompt_until_valid(
+            "Event Date (YYYY-MM-DD, or press Enter to cancel)",
+            requireDate,
+            allow_empty=True,
+        )
+        if event_date is None:
+            self.io.print_output("Add time slot cancelled.")
+            return None
+        start_time = self.io.prompt_until_valid(
+            "Start Time (HH:MM, or press Enter to cancel)",
+            requireTime,
+            allow_empty=True,
+        )
+        if start_time is None:
+            self.io.print_output("Add time slot cancelled.")
+            return None
+        end_time = self.io.prompt_until_valid(
+            "End Time (HH:MM, or press Enter to cancel)",
+            lambda raw: self._validate_end_time(raw, start_time),
+            allow_empty=True,
+        )
+        if end_time is None:
+            self.io.print_output("Add time slot cancelled.")
+            return None
+        return [(datetime.combine(event_date, start_time), datetime.combine(event_date, end_time))]
+
+    @staticmethod
+    def _validate_last_held(raw: str, first_held: date) -> date:
+        value = requireDate(raw)
+        requireLastHeldOnOrAfterFirstHeld(first_held, value)
+        return value
+
+    @staticmethod
+    def _validate_end_time(raw: str, start_time: time) -> time:
+        value = requireTime(raw)
+        requireEndAfterStart(start_time, value)
+        return value
+
+    @staticmethod
+    def _dates_between(first: date, last: date):
+        current = first
+        while current <= last:
+            yield current
+            current += timedelta(days=1)
 
     def _handle_delete_account_flow(self, token: str) -> bool:
         self.io.print_output(
