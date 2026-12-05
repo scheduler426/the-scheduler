@@ -170,6 +170,10 @@ def test_weekly_rrule_expands_to_individual_class_occurrences(
     assert slots[-1].startTime == expectedLast
     assert slots[-1].endTime.date() == expectedLast.date()
     assert all(slot.cadence == "once" for slot in slots)
+    assert len({slot.groupId for slot in slots}) == 1
+    assert {slot.groupCadence for slot in slots} == {"weekly"}
+    repeatedSlots = IcsParser().parseToSlots(ics)
+    assert {slot.groupId for slot in repeatedSlots} == {slots[0].groupId}
 
 
 def test_event_missing_end_and_duration_warns_instead_of_silently_dropping():
@@ -259,3 +263,34 @@ def test_import_weekly_rrule_persists_each_occurrence():
     assert slots[0].startTime == datetime(2026, 8, 18, 14, 0)
     assert slots[-1].endTime == datetime(2026, 12, 3, 15, 15)
     assert all(slot.cadence == "once" for slot in slots)
+    assert len({slot.groupId for slot in slots}) == 1
+    assert {slot.groupCadence for slot in slots} == {"weekly"}
+
+    service.importIcsCalendar(userId, "classes.ics", ics)
+    reimportedSlots = service.getAvailabilitySchedule(userId).retrieveAvailabilitySchedule()
+    assert len(reimportedSlots) == len(slots)
+    assert {slot.groupId for slot in reimportedSlots} == {slots[0].groupId}
+
+
+def test_identical_uidless_events_have_stable_distinct_group_ids():
+    event = (
+        b"BEGIN:VEVENT\r\n"
+        b"DTSTART:20261103T150000\r\n"
+        b"DTEND:20261103T160000\r\n"
+        b"SUMMARY:Same event\r\n"
+        b"END:VEVENT\r\n"
+    )
+    ics = b"BEGIN:VCALENDAR\r\n" + event + event + b"END:VCALENDAR\r\n"
+
+    slots = IcsParser().parseToSlots(ics)
+    groupIds = [slot.groupId for slot in slots]
+
+    assert len(set(groupIds)) == 2
+    assert [slot.groupId for slot in IcsParser().parseToSlots(ics)] == groupIds
+
+    service, userId = makeService()
+    service.importIcsCalendar(userId, "duplicate-events.ics", ics)
+    service.importIcsCalendar(userId, "duplicate-events.ics", ics)
+    savedSlots = service.getAvailabilitySchedule(userId).retrieveAvailabilitySchedule()
+    assert len(savedSlots) == 2
+    assert {slot.groupId for slot in savedSlots} == set(groupIds)

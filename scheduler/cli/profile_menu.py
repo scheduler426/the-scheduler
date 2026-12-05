@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -67,6 +68,8 @@ class TimeSlot:
     start_time: datetime
     end_time: datetime
     cadence: str
+    group_id: str | None = None
+    group_cadence: str | None = None
 
 
 class ProfileMenu(BaseMenu):
@@ -267,14 +270,20 @@ class ProfileMenu(BaseMenu):
     ) -> list[tuple[datetime, str, list[dict]]]:
         weekday_codes = ("M", "Tu", "W", "Th", "F", "Sa", "Su")
         occurrence_groups: dict[tuple[time, time], list[dict]] = {}
+        identified_occurrence_groups: dict[tuple[str, str | None], list[dict]] = {}
         recurring_groups: dict[tuple[str, time, time], list[dict]] = {}
 
         for slot in slots:
             start = slot["startTime"]
             end = slot["endTime"]
             if slot["cadence"] == "once":
-                key = (start.time(), end.time())
-                occurrence_groups.setdefault(key, []).append(slot)
+                group_id = slot.get("groupId")
+                if group_id is None:
+                    key = (start.time(), end.time())
+                    occurrence_groups.setdefault(key, []).append(slot)
+                else:
+                    key = (group_id, slot.get("groupCadence"))
+                    identified_occurrence_groups.setdefault(key, []).append(slot)
             else:
                 key = (slot["cadence"], start.time(), end.time())
                 recurring_groups.setdefault(key, []).append(slot)
@@ -331,6 +340,14 @@ class ProfileMenu(BaseMenu):
                 for entry in dateCluster:
                     add_summary("once", [entry])
 
+        for (_, group_cadence), entries in identified_occurrence_groups.items():
+            if group_cadence in ("daily", "weekly"):
+                last_date = max(entry["startTime"] for entry in entries).date().isoformat()
+                add_summary(group_cadence, entries, last_date)
+            else:
+                for entry in entries:
+                    add_summary("once", [entry])
+
         for (cadence, _, _), entries in recurring_groups.items():
             for dateCluster in clusterEntriesByDateGap(entries):
                 add_summary(cadence, dateCluster, "Ongoing")
@@ -342,7 +359,14 @@ class ProfileMenu(BaseMenu):
         if not ok:
             return
         slots = [
-            TimeSlot(index, slot.startTime, slot.endTime, slot.cadence)
+            TimeSlot(
+                index,
+                slot.startTime,
+                slot.endTime,
+                slot.cadence,
+                slot.groupId,
+                slot.groupCadence,
+            )
             for index, slot in enumerate(domain_slots, start=1)
         ]
         original_slots = list(slots)
@@ -353,6 +377,8 @@ class ProfileMenu(BaseMenu):
                     "startTime": slot.start_time,
                     "endTime": slot.end_time,
                     "cadence": slot.cadence,
+                    "groupId": slot.group_id,
+                    "groupCadence": slot.group_cadence,
                     "slotIndex": index,
                 }
                 for index, slot in enumerate(slots)
@@ -375,9 +401,10 @@ class ProfileMenu(BaseMenu):
                 ]
             )
             if action == 1:
-                occurrences = self._prompt_new_blocked_slot_occurrences()
-                if occurrences is None:
+                new_event = self._prompt_new_blocked_slot_occurrences()
+                if new_event is None:
                     continue
+                occurrences, group_cadence = new_event
                 try:
                     validated = [
                         DomainTimeSlot(start, end, "once") for start, end in occurrences
@@ -385,10 +412,18 @@ class ProfileMenu(BaseMenu):
                 except ValueError as error:
                     self.io.print_output(str(error))
                     continue
+                group_id = self._manual_group_id(occurrences, group_cadence)
                 next_id = max((slot.slot_id for slot in slots), default=0) + 1
                 for domain_slot in validated:
                     slots.append(
-                        TimeSlot(next_id, domain_slot.startTime, domain_slot.endTime, domain_slot.cadence)
+                        TimeSlot(
+                            next_id,
+                            domain_slot.startTime,
+                            domain_slot.endTime,
+                            domain_slot.cadence,
+                            group_id,
+                            group_cadence,
+                        )
                     )
                     next_id += 1
             elif action == 2:
@@ -423,14 +458,26 @@ class ProfileMenu(BaseMenu):
                 any_removed = any(slot not in slots for slot in original_slots)
                 if any_removed:
                     payload = [
-                        {"startTime": slot.start_time, "endTime": slot.end_time, "cadence": slot.cadence}
+                        {
+                            "startTime": slot.start_time,
+                            "endTime": slot.end_time,
+                            "cadence": slot.cadence,
+                            "groupId": slot.group_id,
+                            "groupCadence": slot.group_cadence,
+                        }
                         for slot in slots
                     ]
                     result = self.user_controller.handleUpdateSchedule({"token": token, "slots": payload})
                 else:
                     added_slots = [slot for slot in slots if slot not in original_slots]
                     payload = [
-                        {"startTime": slot.start_time, "endTime": slot.end_time, "cadence": slot.cadence}
+                        {
+                            "startTime": slot.start_time,
+                            "endTime": slot.end_time,
+                            "cadence": slot.cadence,
+                            "groupId": slot.group_id,
+                            "groupCadence": slot.group_cadence,
+                        }
                         for slot in added_slots
                     ]
                     result = self.user_controller.handleAddScheduleSlots({"token": token, "slots": payload})
@@ -440,15 +487,34 @@ class ProfileMenu(BaseMenu):
                 self.io.print_output("Schedule changes discarded.")
                 return
 
-    def _prompt_new_blocked_slot_occurrences(self) -> list[tuple[datetime, datetime]] | None:
+    def _prompt_new_blocked_slot_occurrences(
+        self,
+    ) -> tuple[list[tuple[datetime, datetime]], str] | None:
         """Ask for a new blocked event's cadence, then its details. None means cancelled."""
         cadence_idx = self.io.prompt_choice(["Weekly", "Once", "Cancel"])
         if cadence_idx == 3:
             self.io.print_output("Add time slot cancelled.")
             return None
         if cadence_idx == 1:
-            return self._prompt_weekly_blocked_slot()
-        return self._prompt_once_blocked_slot()
+            occurrences = self._prompt_weekly_blocked_slot()
+            group_cadence = "weekly"
+        else:
+            occurrences = self._prompt_once_blocked_slot()
+            group_cadence = "once"
+        if occurrences is None:
+            return None
+        return occurrences, group_cadence
+
+    @staticmethod
+    def _manual_group_id(
+        occurrences: list[tuple[datetime, datetime]], groupCadence: str
+    ) -> str:
+        canonicalEvent = "\n".join(
+            [groupCadence]
+            + sorted(f"{start.isoformat()}|{end.isoformat()}" for start, end in occurrences)
+        )
+        fingerprint = hashlib.sha256(canonicalEvent.encode("utf-8")).hexdigest()
+        return f"manual:sha256:{fingerprint}"
 
     def _prompt_weekly_blocked_slot(self) -> list[tuple[datetime, datetime]] | None:
         first_held = self.io.prompt_until_valid(

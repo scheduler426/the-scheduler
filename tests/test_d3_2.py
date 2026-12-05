@@ -1,8 +1,11 @@
 # Tests for D3-2: view and edit my availability
 
 from datetime import datetime
+from unittest.mock import Mock
 
 from scheduler.application import buildApplication
+from scheduler.cli.profile_menu import ProfileMenu
+from scheduler.cli.session_state import SessionState
 from scheduler.infrastructure.duckdb_connection import DuckDBConnection
 
 WEEKLY = {"startTime": datetime(2026, 11, 2, 15, 0), "endTime": datetime(2026, 11, 2, 16, 0), "cadence": "weekly"}
@@ -26,6 +29,63 @@ def test_update_then_get():
     slots = ctrl.handleGetSchedule({"token": token}).data["slots"]
     assert len(slots) == 1
     assert slots[0]["cadence"] == "weekly"
+
+
+def test_group_metadata_survives_schedule_save_and_reload():
+    ctrl, token = makeApp()
+    identifiedSlot = {
+        "startTime": datetime(2027, 1, 5, 12),
+        "endTime": datetime(2027, 1, 5, 13),
+        "cadence": "once",
+        "groupId": "series-a",
+        "groupCadence": "weekly",
+    }
+
+    assert ctrl.handleUpdateSchedule({"token": token, "slots": [identifiedSlot]}).status == "ok"
+
+    assert ctrl.handleGetSchedule({"token": token}).data["slots"] == [identifiedSlot]
+
+
+def test_imported_weekly_series_keep_distinct_groups_and_reimport_is_idempotent():
+    ctrl, token = makeApp()
+    ics = (
+        b"BEGIN:VCALENDAR\r\n"
+        b"BEGIN:VEVENT\r\nUID:mw-series\r\n"
+        b"DTSTART:20270118T120000\r\n"
+        b"DTEND:20270118T130000\r\n"
+        b"RRULE:FREQ=WEEKLY;BYDAY=MO,WE;UNTIL=20270421\r\n"
+        b"END:VEVENT\r\n"
+        b"BEGIN:VEVENT\r\nUID:tuesday-series\r\n"
+        b"DTSTART:20270105T120000\r\n"
+        b"DTEND:20270105T130000\r\n"
+        b"RRULE:FREQ=WEEKLY;BYDAY=TU;UNTIL=20270130\r\n"
+        b"END:VEVENT\r\n"
+        b"END:VCALENDAR\r\n"
+    )
+
+    assert ctrl.handleUploadIcs(
+        {"token": token, "fileName": "classes.ics", "fileBytes": ics}
+    ).status == "ok"
+    slots = ctrl.handleGetSchedule({"token": token}).data["slots"]
+    assert len(slots) == 32
+    assert {slot["groupId"] for slot in slots} == {
+        "ics:uid:mw-series",
+        "ics:uid:tuesday-series",
+    }
+    assert {slot["groupCadence"] for slot in slots} == {"weekly"}
+
+    menu = ProfileMenu(Mock(), SessionState(), ctrl, None)
+    assert menu._format_schedule_slots(slots) == [
+        "Cadence: weekly | First held: 2027-01-05 | Last held: 2027-01-26 | "
+        "Days: Tu | Time: 12:00 PM - 01:00 PM",
+        "Cadence: weekly | First held: 2027-01-18 | Last held: 2027-04-21 | "
+        "Days: M/W | Time: 12:00 PM - 01:00 PM",
+    ]
+
+    assert ctrl.handleUploadIcs(
+        {"token": token, "fileName": "classes.ics", "fileBytes": ics}
+    ).status == "ok"
+    assert len(ctrl.handleGetSchedule({"token": token}).data["slots"]) == len(slots)
 
 
 def test_empty_list_clears():

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from datetime import datetime, timedelta
 
@@ -48,7 +49,7 @@ class IcsParser(CalendarParser):
             return None
 
     def _expandWeeklyOccurrences(
-        self, start: datetime, duration: timedelta, rule: str
+        self, start: datetime, duration: timedelta, rule: str, groupId: str
     ) -> list[TimeSlot] | None:
         ruleParts = dict(
             field.split("=", 1)
@@ -81,10 +82,39 @@ class IcsParser(CalendarParser):
             if occurrenceDate.weekday() in byDays:
                 occurrenceStart = datetime.combine(occurrenceDate, start.time())
                 slots.append(
-                    TimeSlot(occurrenceStart, occurrenceStart + duration, TimeSlot.ONCE)
+                    TimeSlot(
+                        occurrenceStart,
+                        occurrenceStart + duration,
+                        TimeSlot.ONCE,
+                        groupId,
+                        TimeSlot.WEEKLY,
+                    )
                 )
             occurrenceDate += timedelta(days=1)
         return slots
+
+    @staticmethod
+    def _eventGroupId(
+        eventLines: list[str],
+        uid: str | None,
+        fallbackOrdinals: dict[str, int],
+    ) -> str:
+        if uid:
+            return f"ics:uid:{uid.strip()}"
+
+        stableLines = []
+        volatileProperties = {"DTSTAMP", "LAST-MODIFIED", "SEQUENCE"}
+        for line in eventLines:
+            if line in ("BEGIN:VEVENT", "END:VEVENT"):
+                continue
+            propertyName = line.split(":", 1)[0].split(";", 1)[0].upper()
+            if propertyName not in volatileProperties:
+                stableLines.append(line.strip())
+        canonicalEvent = "\n".join(sorted(stableLines))
+        fingerprint = hashlib.sha256(canonicalEvent.encode("utf-8")).hexdigest()
+        ordinal = fallbackOrdinals.get(fingerprint, 0) + 1
+        fallbackOrdinals[fingerprint] = ordinal
+        return f"ics:sha256:{fingerprint}:{ordinal}"
 
     # Turn PT1H15M, P1D, or P1W into a length. Zero, negative, and junk return None.
     def _toDuration(self, value: str) -> timedelta | None:
@@ -113,27 +143,23 @@ class IcsParser(CalendarParser):
     def parseToSlots(self, fileBytes: bytes) -> list[TimeSlot]:
         self.importWarnings: list[str] = []
         slots = []
-        start = end = duration = recurrenceRule = summary = None
+        start = end = duration = recurrenceRule = summary = uid = None
+        eventLines: list[str] = []
+        fallbackOrdinals: dict[str, int] = {}
         for line in self._unfold(fileBytes):
             if line.startswith("BEGIN:VEVENT"):
-                start = end = duration = recurrenceRule = summary = None
-            elif line.startswith("DTSTART"):
-                start = self._toDatetime(line.split(":", 1)[1])
-            elif line.startswith("DTEND"):
-                end = self._toDatetime(line.split(":", 1)[1])
-            elif line.startswith("DURATION"):
-                duration = self._toDuration(line.split(":", 1)[1])
-            elif line.startswith("RRULE:"):
-                recurrenceRule = line.split(":", 1)[1]
-            elif line.startswith("SUMMARY"):
-                summary = line.split(":", 1)[1] if ":" in line else None
+                start = end = duration = recurrenceRule = summary = uid = None
+                eventLines = [line]
             elif line.startswith("END:VEVENT"):
+                eventLines.append(line)
+                groupId = self._eventGroupId(eventLines, uid, fallbackOrdinals)
+                eventLines = []
                 if start is None:
                     continue
                 eventDuration = end - start if end is not None else duration
                 if recurrenceRule is not None and eventDuration is not None:
                     recurringSlots = self._expandWeeklyOccurrences(
-                        start, eventDuration, recurrenceRule
+                        start, eventDuration, recurrenceRule, groupId
                     )
                     if recurringSlots is not None:
                         slots.extend(recurringSlots)
@@ -141,12 +167,30 @@ class IcsParser(CalendarParser):
                 if end is None and duration is not None:
                     end = start + duration
                 if end is not None:
-                    slots.append(TimeSlot(start, end, "once"))
+                    slots.append(
+                        TimeSlot(start, end, TimeSlot.ONCE, groupId, TimeSlot.ONCE)
+                    )
                 else:
                     label = summary or start.strftime("%Y-%m-%d %H:%M")
                     self.importWarnings.append(
                         f'Skipped event "{label}": it has no end time (no DTEND or DURATION).'
                     )
+            else:
+                if eventLines:
+                    eventLines.append(line)
+                propertyName = line.split(":", 1)[0].split(";", 1)[0].upper()
+                if propertyName == "DTSTART":
+                    start = self._toDatetime(line.split(":", 1)[1])
+                elif propertyName == "DTEND":
+                    end = self._toDatetime(line.split(":", 1)[1])
+                elif propertyName == "DURATION":
+                    duration = self._toDuration(line.split(":", 1)[1])
+                elif propertyName == "RRULE":
+                    recurrenceRule = line.split(":", 1)[1]
+                elif propertyName == "SUMMARY":
+                    summary = line.split(":", 1)[1] if ":" in line else None
+                elif propertyName == "UID":
+                    uid = line.split(":", 1)[1]
         if not slots:
             raise ValueError("The calendar has no events with a start and end time")
         return slots
