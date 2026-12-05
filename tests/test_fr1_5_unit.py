@@ -181,6 +181,15 @@ class TestUserService:
 
         mockUserRepo.save.assert_not_called()
 
+    def test_PrepareProfileEmailAllowsAUserToKeepTheirOwnCurrentEmail(self):
+        mockUserRepo = Mock()
+        mockUserRepo.findByEmail.return_value = User(1, "ada@ilstu.edu", "hash", "Ada", "Lovelace")
+        service = UserService(mockUserRepo, Mock(), Mock(), Mock())
+
+        result = service.prepareProfileEmail(1, "Ada@ILSTU.edu")
+
+        assert result == "ada@ilstu.edu"
+
 
 class TestUserController:
     """FR-4: scheduler.controllers.user_controller.UserController."""
