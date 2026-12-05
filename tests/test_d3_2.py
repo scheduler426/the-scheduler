@@ -74,3 +74,62 @@ def test_no_token_is_unauthenticated():
     assert ctrl.handleGetSchedule({}).status == "unauthenticated"
     assert ctrl.handleUpdateSchedule({"slots": []}).status == "unauthenticated"
     assert ctrl.handleUploadIcs({"fileName": "cal.ics", "fileBytes": ICS}).status == "unauthenticated"
+    assert ctrl.handleAddScheduleSlots({"slots": []}).status == "unauthenticated"
+
+
+def test_add_schedule_slots_appends_to_existing_schedule():
+    ctrl, token = makeApp()
+    ctrl.handleUpdateSchedule({"token": token, "slots": [WEEKLY]})
+    second = {"startTime": datetime(2026, 11, 5, 9, 0), "endTime": datetime(2026, 11, 5, 10, 0), "cadence": "once"}
+
+    assert ctrl.handleAddScheduleSlots({"token": token, "slots": [second]}).status == "ok"
+
+    slots = ctrl.handleGetSchedule({"token": token}).data["slots"]
+    assert len(slots) == 2
+    assert {slot["cadence"] for slot in slots} == {"weekly", "once"}
+
+
+def test_add_schedule_slots_skips_exact_duplicate():
+    ctrl, token = makeApp()
+    ctrl.handleUpdateSchedule({"token": token, "slots": [WEEKLY]})
+
+    assert ctrl.handleAddScheduleSlots({"token": token, "slots": [WEEKLY]}).status == "ok"
+
+    slots = ctrl.handleGetSchedule({"token": token}).data["slots"]
+    assert len(slots) == 1
+
+
+def test_add_schedule_slots_to_empty_schedule():
+    ctrl, token = makeApp()
+
+    assert ctrl.handleAddScheduleSlots({"token": token, "slots": [WEEKLY]}).status == "ok"
+
+    slots = ctrl.handleGetSchedule({"token": token}).data["slots"]
+    assert len(slots) == 1
+    assert slots[0]["cadence"] == "weekly"
+
+
+def test_importing_ics_merges_with_the_existing_schedule_instead_of_replacing_it():
+    ctrl, token = makeApp()
+    assert ctrl.handleUpdateSchedule({"token": token, "slots": [WEEKLY]}).status == "ok"
+
+    assert ctrl.handleUploadIcs({"token": token, "fileName": "cal.ics", "fileBytes": ICS}).status == "ok"
+
+    slots = ctrl.handleGetSchedule({"token": token}).data["slots"]
+    assert len(slots) == 2
+    assert {slot["cadence"] for slot in slots} == {"weekly", "once"}
+
+
+def test_a_second_ics_import_merges_with_the_first_import():
+    ctrl, token = makeApp()
+    ctrl.handleUploadIcs({"token": token, "fileName": "cal.ics", "fileBytes": ICS})
+    secondIcs = (
+        b"BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\n"
+        b"DTSTART:20261110T150000Z\r\nDTEND:20261110T160000Z\r\n"
+        b"END:VEVENT\r\nEND:VCALENDAR\r\n"
+    )
+
+    assert ctrl.handleUploadIcs({"token": token, "fileName": "cal2.ics", "fileBytes": secondIcs}).status == "ok"
+
+    slots = ctrl.handleGetSchedule({"token": token}).data["slots"]
+    assert len(slots) == 2
