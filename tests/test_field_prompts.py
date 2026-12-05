@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime, time
 
 import pytest
 
@@ -14,8 +14,12 @@ from scheduler.controllers.response import Response
 from scheduler.domain.field_rules import (
     normalizeIlstuEmail,
     requireCadence,
+    requireDate,
+    requireLastHeldOnOrAfterFirstHeld,
     requirePassword,
     requirePositiveCount,
+    requireTime,
+    requireWeekdays,
     requireWindowEnd,
 )
 
@@ -221,3 +225,98 @@ def test_passwordRuleMessageStaysTheSame(password):
     with pytest.raises(ValueError, match="at least 8 characters"):
         requirePassword(password)
     assert requirePassword("secret12") == "secret12"
+
+
+def test_requireDateParsesIsoFormatAndRejectsOtherFormats():
+    assert requireDate("2027-01-12") == date(2027, 1, 12)
+    with pytest.raises(ValueError, match="YYYY-MM-DD"):
+        requireDate("01/12/2027")
+
+
+def test_requireTimeParses24HourFormatAndRejectsOtherFormats():
+    assert requireTime("09:35") == time(9, 35)
+    with pytest.raises(ValueError, match="HH:MM"):
+        requireTime("9:35 AM")
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [("Tu/Th", [1, 3]), ("m,W,F", [0, 2, 4]), ("su", [6])],
+)
+def test_requireWeekdaysParsesKnownCodes(raw, expected):
+    assert requireWeekdays(raw) == expected
+
+
+@pytest.mark.parametrize("raw", ["Tu/Oops", "Monday"])
+def test_requireWeekdaysRejectsUnknownCodes(raw):
+    with pytest.raises(ValueError, match="M/Tu/W/Th/F/Sa/Su"):
+        requireWeekdays(raw)
+
+
+def test_requireWeekdaysRejectsEmptyInput():
+    with pytest.raises(ValueError, match="At least one day"):
+        requireWeekdays("")
+
+
+def test_requireLastHeldOnOrAfterFirstHeldAllowsEqualAndRejectsEarlier():
+    requireLastHeldOnOrAfterFirstHeld(date(2027, 1, 12), date(2027, 1, 12))
+    with pytest.raises(ValueError, match="cannot be before"):
+        requireLastHeldOnOrAfterFirstHeld(date(2027, 1, 12), date(2027, 1, 11))
+
+
+def test_addingOnceBlockedSlotRetriesAnEndTimeBeforeTheStartTime(monkeypatch, capsys):
+    script_input(
+        monkeypatch,
+        [
+            "1",  # Add Blocked Time Slot
+            "2",  # Once
+            "2027-01-12",  # Event Date
+            "15:00",  # Start Time
+            "13:00",  # End Time (rejected: before start)
+            "15:30",  # End Time (accepted)
+            "4",  # Cancel Without Saving
+        ],
+    )
+
+    class Users:
+        def fetchScheduleSlots(self, token):
+            return []
+
+    ProfileMenu(ConsoleIO(), SessionState(), Users(), None)._handle_manual_edit_schedule("token")
+
+    output = capsys.readouterr().out
+    assert "endTime must be after startTime" in output
+    assert (
+        "Cadence: once | First held: 2027-01-12 | Last held: 2027-01-12 | "
+        "Days: Tu | Time: 03:00 PM - 03:30 PM" in output
+    )
+
+
+def test_addingWeeklyBlockedSlotRetriesALastHeldDateBeforeTheFirstHeldDate(monkeypatch, capsys):
+    script_input(
+        monkeypatch,
+        [
+            "1",  # Add Blocked Time Slot
+            "1",  # Weekly
+            "2027-01-12",  # First Held
+            "2027-01-01",  # Last Held (rejected: before first held)
+            "2027-04-29",  # Last Held (accepted)
+            "Tu/Th",  # Days of Week
+            "09:35",  # Start Time
+            "10:50",  # End Time
+            "4",  # Cancel Without Saving
+        ],
+    )
+
+    class Users:
+        def fetchScheduleSlots(self, token):
+            return []
+
+    ProfileMenu(ConsoleIO(), SessionState(), Users(), None)._handle_manual_edit_schedule("token")
+
+    output = capsys.readouterr().out
+    assert "Last held date cannot be before first held date" in output
+    assert (
+        "Cadence: weekly | First held: 2027-01-12 | Last held: 2027-04-29 | "
+        "Days: Tu/Th | Time: 09:35 AM - 10:50 AM" in output
+    )
