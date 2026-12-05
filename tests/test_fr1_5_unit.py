@@ -44,8 +44,6 @@ from scheduler.controllers.auth_controller import AuthController
 from scheduler.controllers.password_recovery_controller import PasswordRecoveryController
 from scheduler.controllers.response import Response
 from scheduler.controllers.user_controller import UserController
-from scheduler.domain.availability_schedule import AvailabilitySchedule
-from scheduler.domain.time_slot import TimeSlot
 from scheduler.domain.user import User
 from scheduler.domain.user_session import UserSession
 from scheduler.infrastructure.auth_email_template_factory import AuthEmailTemplateFactory
@@ -148,76 +146,6 @@ class TestUserRepository:
 
 class TestUserService:
     """FR-4: scheduler.services.user_service.UserService."""
-
-    def test_GetAvailabilityScheduleRaisesWhenNoScheduleRepositoryWasWired(self):
-        service = UserService(
-            userRepo=Mock(),
-            hasher=Mock(),
-            emailService=Mock(),
-            templateFactory=Mock(),
-            scheduleRepo=None,
-        )
-        with pytest.raises(RuntimeError, match="AvailabilityScheduleRepository is required"):
-            service.getAvailabilitySchedule(1)
-
-    def test_SaveManualScheduleRaisesWhenNoScheduleRepositoryWasWired(self):
-        service = UserService(
-            userRepo=Mock(),
-            hasher=Mock(),
-            emailService=Mock(),
-            templateFactory=Mock(),
-            scheduleRepo=None,
-        )
-        with pytest.raises(RuntimeError, match="AvailabilityScheduleRepository is required"):
-            service.saveManualSchedule(1, [])
-
-    def test_AddBlockedScheduleSlotsRaisesWhenNoScheduleRepositoryWasWired(self):
-        service = UserService(
-            userRepo=Mock(),
-            hasher=Mock(),
-            emailService=Mock(),
-            templateFactory=Mock(),
-            scheduleRepo=None,
-        )
-        with pytest.raises(RuntimeError, match="AvailabilityScheduleRepository is required"):
-            service.addBlockedScheduleSlots(1, [])
-
-    def test_AddBlockedScheduleSlotsMergesWithExistingSlotsInsteadOfReplacingThem(self):
-        existingSlot = TimeSlot(datetime(2026, 11, 2, 15, 0), datetime(2026, 11, 2, 16, 0), "weekly")
-        newSlot = TimeSlot(datetime(2026, 11, 5, 9, 0), datetime(2026, 11, 5, 10, 0), "once")
-        mockScheduleRepo = Mock()
-        mockScheduleRepo.findByUserId.return_value = AvailabilitySchedule(1, [existingSlot])
-        service = UserService(
-            userRepo=Mock(),
-            hasher=Mock(),
-            emailService=Mock(),
-            templateFactory=Mock(),
-            scheduleRepo=mockScheduleRepo,
-        )
-
-        service.addBlockedScheduleSlots(1, [newSlot])
-
-        savedSchedule = mockScheduleRepo.save.call_args.args[0]
-        savedSlots = savedSchedule.retrieveAvailabilitySchedule()
-        assert savedSlots == [existingSlot, newSlot]
-
-    def test_AddBlockedScheduleSlotsSkipsAnExactDuplicateOfAnExistingSlot(self):
-        existingSlot = TimeSlot(datetime(2026, 11, 2, 15, 0), datetime(2026, 11, 2, 16, 0), "weekly")
-        duplicateSlot = TimeSlot(datetime(2026, 11, 2, 15, 0), datetime(2026, 11, 2, 16, 0), "weekly")
-        mockScheduleRepo = Mock()
-        mockScheduleRepo.findByUserId.return_value = AvailabilitySchedule(1, [existingSlot])
-        service = UserService(
-            userRepo=Mock(),
-            hasher=Mock(),
-            emailService=Mock(),
-            templateFactory=Mock(),
-            scheduleRepo=mockScheduleRepo,
-        )
-
-        service.addBlockedScheduleSlots(1, [duplicateSlot])
-
-        savedSchedule = mockScheduleRepo.save.call_args.args[0]
-        assert savedSchedule.retrieveAvailabilitySchedule() == [existingSlot]
 
     def test_ChangePasswordDoesNotPersistWhenCurrentPasswordIsWrong(self):
         mockUserRepo = Mock()

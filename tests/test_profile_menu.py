@@ -1,6 +1,8 @@
 from datetime import date, datetime, time, timedelta
 from unittest.mock import Mock
 
+import pytest
+
 from scheduler.cli.profile_menu import (
     ProfileMenu,
     clusterEntriesByDateGap,
@@ -219,6 +221,27 @@ class RejectingUserController:
         raise AssertionError("handleUploadIcs should not be called for an oversized file")
 
 
+@pytest.mark.parametrize("quote", ['"', "'"])
+def test_ics_import_accepts_matching_quotes_around_path(tmp_path, quote):
+    ics_path = tmp_path / "calendar.ics"
+    file_bytes = b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n"
+    ics_path.write_bytes(file_bytes)
+
+    io = RecordingIO()
+    io.string_inputs = [f"{quote}{ics_path}{quote}"]
+    session_state = SessionState()
+    session_state.set_token("test-token")
+    user_controller = Mock()
+    user_controller.handleUploadIcs.return_value = Response(Response.OK)
+    menu = ProfileMenu(io, session_state, user_controller, None)
+
+    menu._handle_ics_import_flow()
+
+    user_controller.handleUploadIcs.assert_called_once_with(
+        {"token": "test-token", "fileName": "calendar.ics", "fileBytes": file_bytes}
+    )
+
+
 def test_ics_import_rejects_oversized_file_before_upload(tmp_path, monkeypatch):
     monkeypatch.setattr(field_rules, "MAX_GROUP_FILE_BYTES", 10)
     ics_path = tmp_path / "big.ics"
@@ -310,10 +333,11 @@ def test_removed_slots_are_persisted_only_when_save_changes_is_selected():
 
 def test_adding_a_slot_and_saving_appends_without_replacing_existing_schedule():
     io = Mock()
-    io.prompt_choice.side_effect = [1, 1, 3]  # Add Blocked Time Slot, ONCE, Save Changes
-    io.prompt_optional_date_time.side_effect = [
-        datetime(2026, 12, 10, 9),
-        datetime(2026, 12, 10, 10),
+    io.prompt_choice.side_effect = [1, 2, 3]  # Add Blocked Time Slot, Once, Save Changes
+    io.prompt_until_valid.side_effect = [
+        date(2026, 12, 10),
+        time(9, 0),
+        time(10, 0),
     ]
     user_controller = Mock()
     user_controller.fetchScheduleSlots.return_value = [
@@ -341,10 +365,11 @@ def test_adding_a_slot_and_saving_appends_without_replacing_existing_schedule():
 
 def test_adding_and_removing_a_slot_then_saving_uses_full_replace():
     io = Mock()
-    io.prompt_choice.side_effect = [1, 1, 2, 3]  # Add, ONCE, Remove, Save Changes
-    io.prompt_optional_date_time.side_effect = [
-        datetime(2026, 12, 10, 9),
-        datetime(2026, 12, 10, 10),
+    io.prompt_choice.side_effect = [1, 2, 2, 3]  # Add, Once, Remove, Save Changes
+    io.prompt_until_valid.side_effect = [
+        date(2026, 12, 10),
+        time(9, 0),
+        time(10, 0),
     ]
     io.prompt_optional_int.return_value = 1  # remove the originally-saved slot
     user_controller = Mock()
