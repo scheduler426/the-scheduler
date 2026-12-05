@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from unittest.mock import Mock
 
 from scheduler.cli.profile_menu import ProfileMenu
@@ -213,12 +213,15 @@ def test_removed_slots_are_persisted_only_when_save_changes_is_selected():
     )
 
 
-def test_invalid_recurring_slot_returns_to_edit_schedule_menu():
+def test_adding_weekly_blocked_slot_matches_view_availability_format():
     io = Mock()
-    io.prompt_choice.side_effect = [1, 2, 4]
-    io.prompt_optional_date_time.side_effect = [
-        datetime(2026, 8, 17, 22),
-        datetime(2026, 12, 17, 23, 50),
+    io.prompt_choice.side_effect = [1, 1, 4]
+    io.prompt_until_valid.side_effect = [
+        date(2027, 1, 12),
+        date(2027, 4, 29),
+        [1, 3],
+        time(9, 35),
+        time(10, 50),
     ]
     user_controller = Mock()
     user_controller.fetchScheduleSlots.return_value = []
@@ -226,12 +229,87 @@ def test_invalid_recurring_slot_returns_to_edit_schedule_menu():
 
     menu._handle_manual_edit_schedule("test-token")
 
-    assert "A recurring slot cannot be longer than its cadence period" in [
-        call.args[0] for call in io.print_output.call_args_list
+    printed = [call.args[0] for call in io.print_output.call_args_list]
+    assert (
+        "Current Slots:\n  Cadence: weekly | First held: 2027-01-12 | "
+        "Last held: 2027-04-29 | Days: Tu/Th | Time: 09:35 AM - 10:50 AM"
+    ) in printed
+    user_controller.handleUpdateSchedule.assert_not_called()
+
+
+def test_adding_once_blocked_slot_matches_view_availability_format():
+    io = Mock()
+    io.prompt_choice.side_effect = [1, 2, 4]
+    io.prompt_until_valid.side_effect = [
+        date(2027, 2, 1),
+        time(14, 0),
+        time(15, 15),
     ]
-    assert io.prompt_choice.call_args_list[-1].args[0] == [
-        "Add Blocked Time Slot",
-        "Remove a Time Slot",
-        "Save Changes",
-        "Cancel Without Saving",
+    user_controller = Mock()
+    user_controller.fetchScheduleSlots.return_value = []
+    menu = ProfileMenu(io, SessionState(), user_controller, Mock())
+
+    menu._handle_manual_edit_schedule("test-token")
+
+    printed = [call.args[0] for call in io.print_output.call_args_list]
+    assert (
+        "Current Slots:\n  Cadence: once | First held: 2027-02-01 | "
+        "Last held: 2027-02-01 | Days: M | Time: 02:00 PM - 03:15 PM"
+    ) in printed
+    user_controller.handleUpdateSchedule.assert_not_called()
+
+
+def test_weekly_blocked_slot_with_no_matching_days_is_not_added():
+    io = Mock()
+    io.prompt_choice.side_effect = [1, 1, 4]
+    io.prompt_until_valid.side_effect = [
+        date(2027, 1, 12),
+        date(2027, 1, 12),
+        [3],
+        time(9, 0),
+        time(10, 0),
     ]
+    user_controller = Mock()
+    user_controller.fetchScheduleSlots.return_value = []
+    menu = ProfileMenu(io, SessionState(), user_controller, Mock())
+
+    menu._handle_manual_edit_schedule("test-token")
+
+    printed = [call.args[0] for call in io.print_output.call_args_list]
+    assert any(
+        "No matching dates between First Held and Last Held for the selected days." in message
+        for message in printed
+    )
+    assert "Current Slots: (None)" in printed
+    user_controller.handleUpdateSchedule.assert_not_called()
+
+
+def test_cancelling_cadence_choice_does_not_add_a_slot():
+    io = Mock()
+    io.prompt_choice.side_effect = [1, 3, 4]
+    user_controller = Mock()
+    user_controller.fetchScheduleSlots.return_value = []
+    menu = ProfileMenu(io, SessionState(), user_controller, Mock())
+
+    menu._handle_manual_edit_schedule("test-token")
+
+    printed = [call.args[0] for call in io.print_output.call_args_list]
+    assert "Add time slot cancelled." in printed
+    io.prompt_until_valid.assert_not_called()
+    assert "Current Slots: (None)" in printed
+
+
+def test_cancelling_mid_weekly_entry_does_not_add_a_slot():
+    io = Mock()
+    io.prompt_choice.side_effect = [1, 1, 4]
+    io.prompt_until_valid.side_effect = [date(2027, 1, 12), None]
+    user_controller = Mock()
+    user_controller.fetchScheduleSlots.return_value = []
+    menu = ProfileMenu(io, SessionState(), user_controller, Mock())
+
+    menu._handle_manual_edit_schedule("test-token")
+
+    printed = [call.args[0] for call in io.print_output.call_args_list]
+    assert "Add time slot cancelled." in printed
+    assert "Current Slots: (None)" in printed
+    user_controller.handleUpdateSchedule.assert_not_called()

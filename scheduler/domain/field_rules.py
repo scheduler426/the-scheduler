@@ -13,6 +13,8 @@ calls it through the controller before asking for the rest of the form.
 from __future__ import annotations
 
 import os
+import re
+from datetime import date, datetime, time
 
 MAX_GROUP_FILE_BYTES = 20 * 1024 * 1024
 GROUP_FILE_EXTENSIONS = {".txt", ".pdf", ".docx"}
@@ -98,6 +100,42 @@ def requireEndAfterStart(startTime, endTime) -> None:
     """Reject a slot whose end is not after its start."""
     if endTime <= startTime:
         raise ValueError("endTime must be after startTime")
+
+
+def requireDate(raw: str) -> date:
+    """Return the date parsed from YYYY-MM-DD."""
+    try:
+        return datetime.strptime(raw, "%Y-%m-%d").date()
+    except ValueError:
+        raise ValueError("Invalid format. Please use YYYY-MM-DD.") from None
+
+
+def requireTime(raw: str) -> time:
+    """Return the time parsed from HH:MM (24-hour)."""
+    try:
+        return datetime.strptime(raw, "%H:%M").time()
+    except ValueError:
+        raise ValueError("Invalid format. Please use HH:MM (24-hour).") from None
+
+
+_WEEKDAY_CODES = {"M": 0, "TU": 1, "W": 2, "TH": 3, "F": 4, "SA": 5, "SU": 6}
+
+
+def requireWeekdays(raw: str) -> list[int]:
+    """Return the sorted weekday numbers (0=Monday) named by codes like Tu/Th."""
+    codes = [part.strip().upper() for part in re.split(r"[/,]", raw or "") if part.strip()]
+    if not codes:
+        raise ValueError("At least one day of the week is required (e.g. Tu/Th)")
+    unknown = [code for code in codes if code not in _WEEKDAY_CODES]
+    if unknown:
+        raise ValueError("Days must use M/Tu/W/Th/F/Sa/Su (e.g. Tu/Th)")
+    return sorted({_WEEKDAY_CODES[code] for code in codes})
+
+
+def requireLastHeldOnOrAfterFirstHeld(firstHeld: date, lastHeld: date) -> None:
+    """Reject a last-held date earlier than the first-held date."""
+    if lastHeld < firstHeld:
+        raise ValueError("Last held date cannot be before first held date")
 
 
 def requireReminderMessage(message: str) -> str:
