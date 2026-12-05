@@ -125,13 +125,39 @@ class UserService:
             raise RuntimeError("AvailabilityScheduleRepository is required to save a schedule")
         self._scheduleRepo.save(AvailabilitySchedule(userId, slots))
 
+    def addBlockedScheduleSlots(self, userId: int, newSlots: Iterable[TimeSlot]) -> None:
+        """Add newSlots (blocked/unavailable time) to the user's existing schedule instead of replacing it.
+
+        A new slot identical to one already saved (same start, end, and
+        cadence) is skipped rather than stored twice.
+        """
+        if self._scheduleRepo is None:
+            raise RuntimeError("AvailabilityScheduleRepository is required to save a schedule")
+        existingSlots = self._scheduleRepo.findByUserId(userId).retrieveAvailabilitySchedule()
+        mergedSlots = list(existingSlots)
+        seenKeys = {self._slotKey(slot) for slot in existingSlots}
+        for slot in newSlots:
+            key = self._slotKey(slot)
+            if key in seenKeys:
+                continue
+            seenKeys.add(key)
+            mergedSlots.append(slot)
+        self._scheduleRepo.save(AvailabilitySchedule(userId, mergedSlots))
+
+    @staticmethod
+    def _slotKey(slot: TimeSlot) -> tuple:
+        return (slot.startTime, slot.endTime, slot.cadence)
+
     def importIcsCalendar(self, userId: int, fileName: str, rawFileBytes: bytes) -> list[str]:
-        """Replace the user's blocked slots with the events in a calendar file.
+        """Add the events in a calendar file to the user's existing schedule.
 
         fileName is kept with the bytes so the stored file has a name. Nothing
-        is saved when the bytes are not a calendar. Returns warnings for any
-        events the parser skipped (such as ones missing an end time) so the
-        caller can report a partial import instead of a silent one.
+        is saved when the bytes are not a calendar, and the existing schedule
+        is left untouched. Imported events are merged with (not substituted
+        for) the slots already saved; an event identical to one already saved
+        is not stored twice. Returns warnings for any events the parser
+        skipped (such as ones missing an end time) so the caller can report a
+        partial import instead of a silent one.
         """
         if self._scheduleRepo is None or self._parser is None:
             raise RuntimeError("A schedule repository and calendar parser are required to import a calendar")
@@ -139,7 +165,7 @@ class UserService:
         if not self._parser.validateFormat(file.fileContent):
             raise ValueError("The file is not a valid calendar")
         slots = self._parser.parseToSlots(file.fileContent)
-        self._scheduleRepo.save(AvailabilitySchedule(userId, slots))
+        self.addBlockedScheduleSlots(userId, slots)
         return list(getattr(self._parser, "importWarnings", []))
 
     def deleteUserAccount(self, userId: int, password: str) -> None:

@@ -1,7 +1,11 @@
 from datetime import date, datetime, time, timedelta
 from unittest.mock import Mock
 
-from scheduler.cli.profile_menu import ProfileMenu
+from scheduler.cli.profile_menu import (
+    ProfileMenu,
+    clusterEntriesByDateGap,
+    computeDateRangeOverlapRatio,
+)
 from scheduler.cli.session_state import SessionState
 from scheduler.controllers.response import Response
 from scheduler.domain import field_rules
@@ -117,6 +121,98 @@ def test_availability_schedule_infers_daily_and_shows_unbounded_recurrence():
     ]
 
 
+def _mondayOnOrAfter(day: date) -> date:
+    return day + timedelta(days=(7 - day.weekday()) % 7)
+
+
+def test_availability_schedule_keeps_distant_years_separate_for_once_occurrences():
+    io = RecordingIO()
+    menu = ProfileMenu(io, SessionState(), ScheduleController(), None)
+    monday2013 = _mondayOnOrAfter(date(2013, 1, 1))
+    monday2027 = _mondayOnOrAfter(date(2027, 3, 1))
+    base2013 = datetime.combine(monday2013, time(9, 35))
+    base2027 = datetime.combine(monday2027, time(9, 35))
+    offsets = [0, 2, 4, 7, 9, 11]
+    slots = [
+        {
+            "startTime": base + timedelta(days=offset),
+            "endTime": (base + timedelta(days=offset)).replace(hour=10, minute=50),
+            "cadence": "once",
+        }
+        for base in (base2013, base2027)
+        for offset in offsets
+    ]
+
+    lines = menu._format_schedule_slots(slots)
+
+    assert len(lines) == 2
+    assert all(line.startswith("Cadence: weekly") for line in lines)
+    first_held = [line.split("First held: ")[1].split(" |")[0] for line in lines]
+    assert first_held == [monday2013.isoformat(), monday2027.isoformat()]
+
+
+def test_availability_schedule_keeps_distant_recurring_definitions_separate():
+    io = RecordingIO()
+    menu = ProfileMenu(io, SessionState(), ScheduleController(), None)
+    monday2013 = _mondayOnOrAfter(date(2013, 1, 1))
+    monday2027 = _mondayOnOrAfter(date(2027, 3, 1))
+    start_2013 = datetime.combine(monday2013, time(9, 35))
+    start_2027 = datetime.combine(monday2027, time(9, 35))
+    slots = [
+        {"startTime": start, "endTime": start.replace(hour=10, minute=50), "cadence": "weekly"}
+        for start in (start_2013, start_2027)
+    ]
+
+    lines = menu._format_schedule_slots(slots)
+
+    assert lines == [
+        f"Cadence: weekly | First held: {monday2013.isoformat()} | Last held: Ongoing | "
+        "Days: M | Time: 09:35 AM - 10:50 AM",
+        f"Cadence: weekly | First held: {monday2027.isoformat()} | Last held: Ongoing | "
+        "Days: M | Time: 09:35 AM - 10:50 AM",
+    ]
+
+
+def test_cluster_entries_by_date_gap_splits_on_large_gaps():
+    entries = [
+        {"startTime": datetime(2013, 1, 8, 9, 35)},
+        {"startTime": datetime(2013, 1, 15, 9, 35)},
+        {"startTime": datetime(2027, 3, 2, 9, 35)},
+        {"startTime": datetime(2027, 3, 9, 9, 35)},
+    ]
+
+    clusters = clusterEntriesByDateGap(entries)
+
+    assert [[entry["startTime"] for entry in cluster] for cluster in clusters] == [
+        [datetime(2013, 1, 8, 9, 35), datetime(2013, 1, 15, 9, 35)],
+        [datetime(2027, 3, 2, 9, 35), datetime(2027, 3, 9, 9, 35)],
+    ]
+
+
+def test_cluster_entries_by_date_gap_keeps_close_entries_together():
+    entries = [
+        {"startTime": datetime(2026, 1, 1, 9)},
+        {"startTime": datetime(2026, 1, 14, 9)},
+    ]
+
+    assert len(clusterEntriesByDateGap(entries)) == 1
+
+
+def test_compute_date_range_overlap_ratio_only_merges_above_fifty_percent():
+    rangeA = (date(2026, 1, 1), date(2026, 1, 20))
+    # B's 10-day range overlaps rangeA in exactly 5 of its days: 50%, not a merge.
+    rangeB = (date(2026, 1, 16), date(2026, 1, 25))
+    assert computeDateRangeOverlapRatio(rangeA, rangeB) == 0.5
+
+    # Nudged a day earlier, B now overlaps in 6 of its 10 days: 60%, over the merge threshold.
+    rangeC = (date(2026, 1, 15), date(2026, 1, 24))
+    assert computeDateRangeOverlapRatio(rangeA, rangeC) == 0.6
+
+    # A different year never overlaps at all.
+    rangeD = (date(2027, 1, 1), date(2027, 1, 20))
+    assert computeDateRangeOverlapRatio(rangeA, rangeD) == 0.0
+
+
 class RejectingUserController:
     # Fails the test if the oversized file ever reaches the controller
     def handleUploadIcs(self, request):
@@ -205,12 +301,74 @@ def test_removed_slots_are_persisted_only_when_save_changes_is_selected():
     ]
     user_controller.handleUpdateSchedule.return_value = Response(Response.OK, data={})
     menu = ProfileMenu(io, SessionState(), user_controller, Mock())
-
+  
     menu._handle_manual_edit_schedule("test-token")
 
     user_controller.handleUpdateSchedule.assert_called_once_with(
         {"token": "test-token", "slots": []}
     )
+
+def test_adding_a_slot_and_saving_appends_without_replacing_existing_schedule():
+    io = Mock()
+    io.prompt_choice.side_effect = [1, 1, 3]  # Add Blocked Time Slot, ONCE, Save Changes
+    io.prompt_optional_date_time.side_effect = [
+        datetime(2026, 12, 10, 9),
+        datetime(2026, 12, 10, 10),
+    ]
+    user_controller = Mock()
+    user_controller.fetchScheduleSlots.return_value = [
+        TimeSlot(datetime(2026, 12, 3, 14), datetime(2026, 12, 3, 15, 15))
+    ]
+    user_controller.handleAddScheduleSlots.return_value = Response(Response.OK, data={})
+    menu = ProfileMenu(io, SessionState(), user_controller, Mock())
+
+    menu._handle_manual_edit_schedule("test-token")
+
+    user_controller.handleAddScheduleSlots.assert_called_once_with(
+        {
+            "token": "test-token",
+            "slots": [
+                {
+                    "startTime": datetime(2026, 12, 10, 9),
+                    "endTime": datetime(2026, 12, 10, 10),
+                    "cadence": "once",
+                }
+            ],
+        }
+    )
+    user_controller.handleUpdateSchedule.assert_not_called()
+
+
+def test_adding_and_removing_a_slot_then_saving_uses_full_replace():
+    io = Mock()
+    io.prompt_choice.side_effect = [1, 1, 2, 3]  # Add, ONCE, Remove, Save Changes
+    io.prompt_optional_date_time.side_effect = [
+        datetime(2026, 12, 10, 9),
+        datetime(2026, 12, 10, 10),
+    ]
+    io.prompt_optional_int.return_value = 1  # remove the originally-saved slot
+    user_controller = Mock()
+    user_controller.fetchScheduleSlots.return_value = [
+        TimeSlot(datetime(2026, 12, 3, 14), datetime(2026, 12, 3, 15, 15))
+    ]
+    user_controller.handleUpdateSchedule.return_value = Response(Response.OK, data={})
+    menu = ProfileMenu(io, SessionState(), user_controller, Mock())
+
+    menu._handle_manual_edit_schedule("test-token")
+
+    user_controller.handleUpdateSchedule.assert_called_once_with(
+        {
+            "token": "test-token",
+            "slots": [
+                {
+                    "startTime": datetime(2026, 12, 10, 9),
+                    "endTime": datetime(2026, 12, 10, 10),
+                    "cadence": "once",
+                }
+            ],
+        }
+    )
+    user_controller.handleAddScheduleSlots.assert_not_called()
 
 
 def test_adding_weekly_blocked_slot_matches_view_availability_format():
