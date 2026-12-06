@@ -8,6 +8,7 @@ from scheduler.domain.meeting_poll import MeetingPoll
 from scheduler.domain.time_slot import TimeSlot
 from scheduler.domain.user import User
 from scheduler.domain.vote import Vote
+from scheduler.slot_formatting import format_slot_details
 
 
 def recurring_slot(day, hour=11, repeat_until=date(2027, 4, 30)):
@@ -30,6 +31,32 @@ def test_recurring_suggestion_display_uses_actual_occurrences_and_times():
     assert "  First occurrence: 2027-01-11" in text
     assert "  Last occurrence: 2027-04-26" in text
     assert "repeatUntil" not in text
+
+
+def test_nonrecurring_suggestion_uses_date_instead_of_occurrence_fields():
+    slot = TimeSlot(
+        datetime(2026, 10, 3, 9), datetime(2026, 10, 3, 10), "once"
+    )
+    poll = MeetingPoll(7, 4, datetime(2026, 10, 1), True, {4: slot})
+    controller = SchedulingController(Mock(), Mock())
+
+    detailed = controller.formatPollDetails(poll)
+    compact = controller.formatPollDetails(poll, compactSuggestions=True)
+    top = controller.formatTopSuggestions(poll)
+
+    assert format_slot_details(slot) == [
+        "  weekday: Saturday",
+        "  startTime: 09:00",
+        "  endTime: 10:00",
+        "  cadence: once",
+        "  Date: 2026-10-03",
+    ]
+    assert "  First occurrence:" not in detailed
+    assert "  Last occurrence:" not in detailed
+    expected = "suggestionId: 4; Saturday, 09:00 to 10:00; once; Date: 2026-10-03"
+    assert expected in compact
+    assert expected in top
+    assert "From 2026-10-03 to 2026-10-03" not in compact + top
 
 
 def test_active_poll_summary_uses_compact_suggestion_rows():

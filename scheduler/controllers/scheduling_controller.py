@@ -125,10 +125,13 @@ class SchedulingController:
         elif slot.cadence == TimeSlot.DAILY:
             weekday = "Daily"
         lastOccurrence = slot.lastOccurrenceDate
-        dateRange = (
-            f"From {slot.startTime.date().isoformat()} to "
-            f"{lastOccurrence.isoformat() if lastOccurrence else 'Ongoing'}"
-        )
+        if slot.cadence == TimeSlot.ONCE:
+            dateRange = f"Date: {slot.startTime.date().isoformat()}"
+        else:
+            dateRange = (
+                f"From {slot.startTime.date().isoformat()} to "
+                f"{lastOccurrence.isoformat() if lastOccurrence else 'Ongoing'}"
+            )
         return (
             f"{weekday}, {slot.startTime:%H:%M} to {slot.endTime:%H:%M}",
             slot.cadence,
