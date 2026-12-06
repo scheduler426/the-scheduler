@@ -3,9 +3,12 @@
 from datetime import datetime
 from unittest.mock import Mock
 
+import pytest
+
 from scheduler.application import buildApplication
 from scheduler.cli.profile_menu import ProfileMenu
 from scheduler.cli.session_state import SessionState
+from scheduler.domain.time_slot import TimeSlot
 from scheduler.infrastructure.duckdb_connection import DuckDBConnection
 
 WEEKLY = {"startTime": datetime(2026, 11, 2, 15, 0), "endTime": datetime(2026, 11, 2, 16, 0), "cadence": "weekly"}
@@ -44,6 +47,61 @@ def test_group_metadata_survives_schedule_save_and_reload():
     assert ctrl.handleUpdateSchedule({"token": token, "slots": [identifiedSlot]}).status == "ok"
 
     assert ctrl.handleGetSchedule({"token": token}).data["slots"] == [identifiedSlot]
+
+
+@pytest.mark.parametrize(
+    ("groupId", "groupCadence"),
+    [("series-a", None), (None, "weekly")],
+)
+def test_time_slot_rejects_partial_group_metadata(groupId, groupCadence):
+    with pytest.raises(ValueError):
+        TimeSlot(
+            datetime(2027, 1, 5, 12),
+            datetime(2027, 1, 5, 13),
+            "once",
+            groupId,
+            groupCadence,
+        )
+
+
+@pytest.mark.parametrize("groupCadence", ["once", "daily", "weekly"])
+def test_time_slot_accepts_supported_group_cadences(groupCadence):
+    slot = TimeSlot(
+        datetime(2027, 1, 5, 12),
+        datetime(2027, 1, 5, 13),
+        "once",
+        "series-a",
+        groupCadence,
+    )
+
+    assert slot.groupCadence == groupCadence
+
+
+@pytest.mark.parametrize(
+    ("metadata", "error"),
+    [
+        ({"groupId": "series-a"}, "group identifier requires a group cadence"),
+        ({"groupCadence": "weekly"}, "group cadence requires a group identifier"),
+        (
+            {"groupId": "series-a", "groupCadence": "monthly"},
+            "Unsupported group cadence",
+        ),
+        ({"groupId": " ", "groupCadence": "once"}, "non-empty string"),
+    ],
+)
+def test_controller_rejects_partial_group_metadata(metadata, error):
+    ctrl, token = makeApp()
+    slot = {
+        "startTime": datetime(2027, 1, 5, 12),
+        "endTime": datetime(2027, 1, 5, 13),
+        "cadence": "once",
+        **metadata,
+    }
+
+    response = ctrl.handleUpdateSchedule({"token": token, "slots": [slot]})
+
+    assert response.status == "invalid"
+    assert error in response.message
 
 
 def test_imported_weekly_series_keep_distinct_groups_and_reimport_is_idempotent():

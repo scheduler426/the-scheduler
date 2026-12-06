@@ -478,6 +478,13 @@ def test_removing_group_preserves_ids_on_remaining_slots():
             "surviving-series",
             "weekly",
         ),
+        TimeSlot(
+            datetime(2027, 1, 6, 12),
+            datetime(2027, 1, 6, 13),
+            "once",
+            "removed-series",
+            "weekly",
+        ),
     ]
     user_controller.handleUpdateSchedule.return_value = Response(Response.OK, data={})
     menu = ProfileMenu(io, SessionState(), user_controller, Mock())

@@ -44,6 +44,8 @@ class TimeSlot:
             raise ValueError(f"Unsupported group cadence: {groupCadence}")
         if groupCadence is not None and groupId is None:
             raise ValueError("A group cadence requires a group identifier")
+        if groupId is not None and groupCadence is None:
+            raise ValueError("A group identifier requires a group cadence")
         self.startTime = startTime
         self.endTime = endTime
         self._cadence = cadence
