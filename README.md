@@ -1,6 +1,6 @@
 ﻿# the-scheduler
 
-The scheduler helps a group of Illinois State people find a time they can meet. Each person marks when they are free. A group member asks the app to look inside a window of dates and suggest a few times. The group votes, someone locks in a winner, and that time becomes a saved meeting. After that, people can share the meeting, set a reminder, tell the others about a conflict, or cancel.
+The scheduler helps a group of Illinois State people find a time they can meet. Each person marks when they are busy. A group member asks the app to look inside a range of dates and suggest a few times when everyone is free. The group votes, someone locks in a winner, and that time becomes a saved meeting. After that, people can share the meeting, set a reminder, tell the others about a conflict, or cancel.
 
 Accounts use an `@ilstu.edu` email. The password is stored as a hash, which is a scrambled form of the password, so the real password is never kept.
 
@@ -43,15 +43,15 @@ A password change needs the current password, then stores a new hash. The new pa
 
 A password reset starts with an email address. If that address has an account, the app emails a reset token. The token is signed and is not stored. It stops working when it expires. An unknown address, a bad address, and a failed email all look the same to the caller. Completing the reset uses that token and a new password. The person is still signed out afterward.
 
-Deleting an account needs the current password. The account goes away, along with that person's group memberships, free time, and votes. Their sessions are removed too.
+Deleting an account needs the current password. The account goes away, along with that person's group memberships, blocked times, and votes. Their sessions are removed too.
 
 ## Availability
 
-Availability is the times a person has marked as free. A time slot is a start, an end, and a cadence. Cadence is how often the slot repeats: once, daily, or weekly. A daily or weekly slot must be shorter than one day or one week. These slots are free time. A meeting is chosen later, in a separate step.
+An availability schedule stores the times a person is busy and cannot meet. A blocked time has a start, an end, and a cadence: once, daily, or weekly. Times outside those blocks are treated as free.
 
-A person can type their slots. Saving replaces the whole list of free slots. They can also import an `.ics` calendar file. The file must look like a calendar and contain at least one event. Each event that has a start and an end becomes a one-time slot. All-day dates and events with no end are skipped. A successful import replaces the saved free time. A file that is not a calendar is rejected and nothing is saved.
+A person can enter blocked times or import an `.ics` calendar. Calendar events with a start and end become blocked times; supported repeating classes are expanded into individual occurrences. Importing adds them to the person's existing schedule. Invalid files are rejected without changing that schedule.
 
-Each person's free slots sit together on an availability schedule. Later, the meeting search asks whether one of those slots covers a possible meeting. Covers means one occurrence of the free slot contains the possible meeting from its start through its end. A weekly free block can cover a time that falls inside one of its repeats.
+The meeting search checks every group member's blocked times. It suggests a time only when nobody is busy during any part of the proposed meeting.
 
 ## Groups
 
@@ -67,15 +67,13 @@ A manual reminder is an email a member writes and sends to chosen members of the
 
 ## The meeting flow
 
-Someone in the group picks a window, which is a start and an end, a meeting length, and a cadence of once, daily, or weekly. The search also uses a step, which is how far to move between tries, and a cap on how many suggestions to keep. If those are left out, the length is 60 minutes, the step is 30 minutes, the cadence is weekly, and the cap is 5.
+A group member chooses a first and last search date, the hours meetings may happen each day (09:00–22:00 by default), a meeting length, and whether the meeting happens once, daily, or weekly. The last search date is also the last date of a daily or weekly meeting series. The CLI does not ask for a separate repeat end date.
 
-MeetingGenerator is the piece that walks the window. It starts at the window start and builds a candidate slot of the chosen length. It then moves forward by one step and builds the next one, and it keeps going while the whole meeting still fits before the window end. Each candidate is a time slot with the meeting's cadence.
+The app tries possible start times every 30 minutes. Each meeting must start and finish within the chosen daily hours and date range. For a one-time meeting, it checks dates throughout the range. For a daily meeting, it looks for one time that works every day from the first date through the last. For a weekly meeting, it looks for a weekday and time in the first seven days that works each week through the last date.
 
-A candidate counts when at least one member is free. MeetingGenerator loads every member's availability schedule and asks whether any free slot covers that candidate. The score is how many members can attend. A score of zero is dropped. Higher scores come first. If two scores match, the earlier start comes first.
+It keeps only times that do not overlap any group member's blocked times, including future occurrences of a daily or weekly meeting. It drops suggestions that overlap one another and keeps up to five by default. One-time suggestions are spread across eligible dates.
 
-Overlapping candidates are dropped. After the sort, the generator keeps a candidate only when it does not overlap a slot already kept. Overlap includes later repeats of a daily or weekly slot. It stops at the cap, so at most a handful are kept. With the usual settings, that handful is five.
-
-Those slots become a MeetingPoll. A MeetingPoll is the group's list of suggestions, numbered from 1, plus a close time and the votes collected so far. The poll starts active. If nobody set a close time, it closes in two days. Saving this poll replaces the old one: the group's current active poll is deleted first. If no candidate has even one free member, the new poll is not saved, and the old poll is already gone.
+Those slots become a MeetingPoll. A MeetingPoll is the group's list of suggestions, numbered from 1, plus a close time and the votes collected so far. The poll starts active. If nobody set a close time, it closes in two days. Generating a new poll deletes the group's active poll first. If no time works for everyone, no new poll is saved and the prior poll is already gone.
 
 Members vote on each suggestion. The choices are Yes, If need be, and Can't make it. Yes is stored as yes and counts as 1. If need be is stored as maybe and counts as 0.5. Can't make it is stored as no and counts as 0. A second vote from the same person on the same suggestion replaces the first. A vote is refused when the poll is closed, or when the close time has passed, or when that suggestion is not on the poll. The poll status shows the tally for each suggestion and which members have not voted yet. A member counts as having voted once they have any vote on the poll.
 

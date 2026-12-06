@@ -7,7 +7,7 @@ know which user or meeting it belongs to.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 from scheduler.domain.field_rules import requireEndAfterStart
 
@@ -25,15 +25,18 @@ class TimeSlot:
     _PERIODS = {DAILY: timedelta(days=1), WEEKLY: timedelta(weeks=1)}
     _REFERENCE = datetime(2000, 1, 3)
 
-    def __init__(self, startTime: datetime, endTime: datetime, cadence: str = ONCE):
+    def __init__(self, startTime: datetime, endTime: datetime, cadence: str = ONCE, repeatUntil: date | None = None):
         requireEndAfterStart(startTime, endTime)
         if cadence != self.ONCE and cadence not in self._PERIODS:
             raise ValueError(f"Unsupported cadence: {cadence}")
         if cadence in self._PERIODS and endTime - startTime > self._PERIODS[cadence]:
             raise ValueError("A recurring slot cannot be longer than its cadence period")
+        if repeatUntil is not None and (cadence == self.ONCE or repeatUntil < startTime.date()):
+            raise ValueError("Repeat through date must be on or after a recurring slot's start date")
         self.startTime = startTime
         self.endTime = endTime
         self._cadence = cadence
+        self.repeatUntil = repeatUntil
 
     @property
     def cadence(self) -> str:
@@ -46,6 +49,11 @@ class TimeSlot:
     def overlaps(self, other: TimeSlot) -> bool:
         """True when this slot and other share any time, including later repeats."""
         if self._isRecurring() and other._isRecurring():
+            if self.repeatUntil is not None or other.repeatUntil is not None:
+                finite = self if self.repeatUntil is not None else other
+                remaining = other if finite is self else self
+                lastStart = datetime.combine(finite.repeatUntil, time.max)
+                return any(remaining.overlaps(occurrence) for occurrence in finite._occurrencesWithin(finite.startTime, lastStart))
             return self._patternsOverlap(other)
         if self._isRecurring():
             return other.overlaps(self)
@@ -82,6 +90,8 @@ class TimeSlot:
         current = self.startTime + period * skipped
         occurrences = []
         while current <= rangeEnd:
+            if self.repeatUntil is not None and current.date() > self.repeatUntil:
+                break
             occurrences.append(TimeSlot(current, current + duration))
             current += period
         return occurrences

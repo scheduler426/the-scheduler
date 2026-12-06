@@ -89,6 +89,7 @@ class DuckDBConnection(Database):
             startTime TIMESTAMP NOT NULL,
             endTime TIMESTAMP NOT NULL,
             cadence VARCHAR NOT NULL,
+            repeatUntil DATE,
             PRIMARY KEY (pollId, suggestionId)
         )
         """,
@@ -115,7 +116,8 @@ class DuckDBConnection(Database):
             meetingId INTEGER NOT NULL,
             startTime TIMESTAMP NOT NULL,
             endTime TIMESTAMP NOT NULL,
-            cadence VARCHAR NOT NULL
+            cadence VARCHAR NOT NULL,
+            repeatUntil DATE
         )
         """,
         """
@@ -173,3 +175,5 @@ class DuckDBConnection(Database):
             self.sql(statement)
         # users existed before description was added; add it for files created by an older version.
         self.sql("ALTER TABLE users ADD COLUMN IF NOT EXISTS description VARCHAR DEFAULT ''")
+        self.sql("ALTER TABLE pollSuggestions ADD COLUMN IF NOT EXISTS repeatUntil DATE")
+        self.sql("ALTER TABLE meetingSlots ADD COLUMN IF NOT EXISTS repeatUntil DATE")

@@ -67,7 +67,7 @@ class MeetingPoll:
 
     @property
     def alreadyVoted(self) -> list[int]:
-        """User ids that have a vote, in the order those votes were given."""
+        """Unique user ids that have voted, in first-vote order."""
         return list(self._alreadyVoted)
 
     def tallyVotes(self) -> None:
@@ -77,4 +77,4 @@ class MeetingPoll:
             if vote.suggestionId in tally:
                 tally[vote.suggestionId] += Vote.PREFERENCE_WEIGHTS[vote.votePreference]
         self._voteTally = tally
-        self._alreadyVoted = [vote.userId for vote in self._votes]
+        self._alreadyVoted = list(dict.fromkeys(vote.userId for vote in self._votes))
