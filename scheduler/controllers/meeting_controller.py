@@ -79,7 +79,8 @@ class MeetingController:
             "meetingName": meeting.meetingName,
             "status": meeting.status,
             "scheduledSlots": [
-                {"startTime": slot.startTime, "endTime": slot.endTime, "cadence": slot.cadence}
+                {"startTime": slot.startTime, "endTime": slot.endTime, "cadence": slot.cadence,
+                 **({"repeatUntil": slot.repeatUntil} if slot.repeatUntil else {})}
                 for slot in meeting.scheduledSlots
             ],
         }

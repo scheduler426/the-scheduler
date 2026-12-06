@@ -32,9 +32,15 @@ class IcsExporter:
             f"DTEND:{self._formatTime(slot.endTime)}",
         ]
         if slot.cadence == "weekly":
-            lines.append("RRULE:FREQ=WEEKLY")
+            rule = "RRULE:FREQ=WEEKLY"
         elif slot.cadence == "daily":
-            lines.append("RRULE:FREQ=DAILY")
+            rule = "RRULE:FREQ=DAILY"
+        else:
+            rule = None
+        if rule is not None:
+            if slot.repeatUntil is not None:
+                rule += f";UNTIL={slot.repeatUntil:%Y%m%d}T235959Z"
+            lines.append(rule)
         lines.append("END:VEVENT")
         return lines
 

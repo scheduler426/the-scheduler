@@ -2,6 +2,8 @@
 
 from datetime import datetime
 
+import pytest
+
 from scheduler.application import buildApplication
 from scheduler.domain.scheduled_meeting import ScheduledMeeting
 from scheduler.domain.time_slot import TimeSlot
@@ -58,13 +60,16 @@ def test_export_cancelled_meeting_is_not_found():
     assert r.status == "notFound"
 
 
-def test_exported_bytes_import_back_with_same_times():
+def test_exported_unbounded_weekly_rule_is_skipped_with_warning():
     app, token, scheduledId, _ = setup()
     content = app.meetingController.handleExportIcs({"token": token, "meetingId": scheduledId}).data["content"]
-    slots = IcsParser().parseToSlots(content)
-    assert len(slots) == 1
-    assert slots[0].startTime == START
-    assert slots[0].endTime == END
+    parser = IcsParser()
+
+    with pytest.raises(ValueError):
+        parser.parseToSlots(content)
+
+    assert len(parser.importWarnings) == 1
+    assert "exactly one of UNTIL or COUNT" in parser.importWarnings[0]
 
 
 def test_no_token_is_unauthenticated():

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import time
+
 from scheduler.controllers.response import Response, respond
 from scheduler.domain.meeting_poll import MeetingPoll
 from scheduler.services.authentication_service import AuthenticationService
@@ -54,8 +56,9 @@ class SchedulingController:
         ]
         tally = poll.voteTally
         for suggestionId, slot in poll.suggestions.items():
+            repeat = f", repeats through {slot.repeatUntil}" if slot.repeatUntil else ""
             lines.append(
-                f"  {suggestionId}: {slot.startTime} to {slot.endTime} ({slot.cadence}), tally {tally.get(suggestionId, 0)}"
+                f"  {suggestionId}: {slot.startTime} to {slot.endTime} ({slot.cadence}{repeat}), tally {tally.get(suggestionId, 0)}"
             )
         if status is not None:
             waiting = ", ".join(member["email"] for member in status.get("unvotedMembers", [])) or "none"
@@ -64,15 +67,24 @@ class SchedulingController:
 
     def _generateSuggestions(self, request: dict) -> dict:
         session = self._authService.requireSession(request.get("token"))
-        groupId, windowStart, windowEnd = self._required(request, "groupId", "windowStart", "windowEnd")
+        (groupId,) = self._required(request, "groupId")
+        datedWindow = "searchStartDate" in request or "searchEndDate" in request
         constraints = {
-            "windowStart": windowStart,
-            "windowEnd": windowEnd,
             "durationMinutes": request.get("durationMinutes", 60),
             "stepMinutes": request.get("stepMinutes", 30),
             "maxSuggestions": request.get("maxSuggestions", 5),
-            "cadence": request.get("cadence", "weekly"),
+            "cadence": request.get("cadence", "once" if datedWindow else "weekly"),
         }
+        if datedWindow:
+            constraints.update({
+                "searchStartDate": request.get("searchStartDate"),
+                "searchEndDate": request.get("searchEndDate"),
+                "dailyStartTime": request.get("dailyStartTime", time(9)),
+                "dailyEndTime": request.get("dailyEndTime", time(22)),
+            })
+        else:
+            windowStart, windowEnd = self._required(request, "windowStart", "windowEnd")
+            constraints.update({"windowStart": windowStart, "windowEnd": windowEnd})
         if request.get("pollClosesAt") is not None:
             constraints["pollClosesAt"] = request["pollClosesAt"]
         poll = self._suggestionService.generateSuggestions(groupId, constraints, session.userId)
@@ -98,7 +110,8 @@ class SchedulingController:
             "meetingName": meeting.meetingName,
             "status": meeting.status,
             "scheduledSlots": [
-                {"startTime": slot.startTime, "endTime": slot.endTime, "cadence": slot.cadence}
+                {"startTime": slot.startTime, "endTime": slot.endTime, "cadence": slot.cadence,
+                 **({"repeatUntil": slot.repeatUntil} if slot.repeatUntil else {})}
                 for slot in meeting.scheduledSlots
             ],
         }
@@ -161,6 +174,7 @@ class SchedulingController:
                     "startTime": slot.startTime,
                     "endTime": slot.endTime,
                     "cadence": slot.cadence,
+                    **({"repeatUntil": slot.repeatUntil} if slot.repeatUntil else {}),
                 }
                 for suggestionId, slot in poll.suggestions.items()
             ],

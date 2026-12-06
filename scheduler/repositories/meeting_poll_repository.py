@@ -41,7 +41,7 @@ class MeetingPollRepository:
         if row is None:
             return None
         suggestionRows = self._db.sql(
-            "SELECT suggestionId, startTime, endTime, cadence FROM pollSuggestions WHERE pollId = ?", [pollId]
+            "SELECT suggestionId, startTime, endTime, cadence, repeatUntil FROM pollSuggestions WHERE pollId = ?", [pollId]
         ).fetchall()
         voteRows = self._db.sql(
             "SELECT voteId, pollId, userId, suggestionId, votePreference FROM votes WHERE pollId = ?", [pollId]
@@ -71,9 +71,9 @@ class MeetingPollRepository:
         self._db.sql("DELETE FROM pollSuggestions WHERE pollId = ?", [pollId])
         for suggestionId, slot in poll.suggestions.items():
             self._db.sql(
-                "INSERT INTO pollSuggestions (pollId, suggestionId, startTime, endTime, cadence) "
-                "VALUES (?, ?, ?, ?, ?)",
-                [pollId, suggestionId, slot.startTime, slot.endTime, slot.cadence],
+                "INSERT INTO pollSuggestions (pollId, suggestionId, startTime, endTime, cadence, repeatUntil) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                [pollId, suggestionId, slot.startTime, slot.endTime, slot.cadence, slot.repeatUntil],
             )
         return pollId
 
