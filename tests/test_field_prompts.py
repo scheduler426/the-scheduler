@@ -97,6 +97,57 @@ def test_registerCancelsWhenEmailLeftBlank(monkeypatch, capsys):
     assert "Account creation cancelled." in capsys.readouterr().out
 
 
+def test_loginMenuDispatchesToAuthController(monkeypatch):
+    script_input(monkeypatch, ["Ada@ILSTU.edu", "secret12"])
+
+    class Auth:
+        def handleLogin(self, request):
+            self.request = request
+            return Response(
+                Response.OK,
+                data={"token": "signed-session-token"},
+            )
+
+    auth = Auth()
+    state = SessionState()
+    AuthMenu(ConsoleIO(), state, auth, None, None, None)._handle_login_flow()
+
+    assert auth.request == {"email": "ada@ilstu.edu", "password": "secret12"}
+    assert state.get_token() == "signed-session-token"
+
+
+def test_recoveryMenuDispatchesRequestToController(monkeypatch):
+    script_input(monkeypatch, ["1", "ada@ilstu.edu"])
+
+    class Recovery:
+        def handleForgotPassword(self, request):
+            self.request = request
+            return Response(Response.OK)
+
+    recovery = Recovery()
+    AuthMenu(ConsoleIO(), SessionState(), None, None, recovery, None)._handle_recovery_flow()
+
+    assert recovery.request == {"email": "ada@ilstu.edu"}
+
+
+def test_recoveryMenuDispatchesResetToController(monkeypatch):
+    script_input(monkeypatch, ["2", "reset-token", "newpass12"])
+
+    class Recovery:
+        def checkResetToken(self, token):
+            self.checked_token = token
+
+        def handleResetPassword(self, request):
+            self.request = request
+            return Response(Response.OK)
+
+    recovery = Recovery()
+    AuthMenu(ConsoleIO(), SessionState(), None, None, recovery, None)._handle_recovery_flow()
+
+    assert recovery.checked_token == "reset-token"
+    assert recovery.request == {"token": "reset-token", "newPassword": "newpass12"}
+
+
 def test_registerRetriesEachFieldBeforeSubmitting(monkeypatch, capsys):
     script_input(
         monkeypatch,

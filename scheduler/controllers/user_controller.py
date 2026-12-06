@@ -8,6 +8,8 @@ public user fields and never the password hash.
 
 from __future__ import annotations
 
+from datetime import date, datetime
+
 from scheduler.controllers.response import Response, respond
 from scheduler.domain.time_slot import TimeSlot
 from scheduler.domain.user import User
@@ -115,6 +117,14 @@ class UserController:
             for key in ("startTime", "endTime", "cadence"):
                 if slot.get(key) is None:
                     raise ValueError(f"{key} is required")
+            repeatUntil = slot.get("repeatUntil")
+            if isinstance(repeatUntil, str):
+                try:
+                    repeatUntil = date.fromisoformat(repeatUntil)
+                except ValueError as exc:
+                    raise ValueError("repeatUntil must be an ISO date") from exc
+            elif isinstance(repeatUntil, datetime):
+                repeatUntil = repeatUntil.date()
             slots.append(
                 TimeSlot(
                     slot["startTime"],
@@ -122,6 +132,7 @@ class UserController:
                     slot["cadence"],
                     slot.get("groupId"),
                     slot.get("groupCadence"),
+                    repeatUntil,
                 )
             )
         return slots
