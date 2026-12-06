@@ -11,6 +11,7 @@ from unittest.mock import Mock, call
 import pytest
 
 from scheduler.cli.scheduling_menu import SchedulingMenu
+from scheduler.cli.session_state import SessionState
 from scheduler.controllers.group_controller import GroupController
 from scheduler.controllers.meeting_controller import MeetingController
 from scheduler.controllers.response import Response
@@ -300,6 +301,23 @@ class TestGroupController:
 
 class TestSchedulingMenu:
     """3.1.19–3.1.20 Voting choices and pending-voter reminder option."""
+
+    def test_PollMenuDisplaysActiveGroupBanner(self):
+        io, scheduling, groups = Mock(), Mock(), Mock()
+        session_state = SessionState()
+        session_state.set_token("tok")
+        session_state.set_active_group_id(4, "Project")
+        io.prompt_choice.return_value = 6
+        scheduling.handleGetActivePollDetails.return_value = Response(
+            Response.OK, data={"poll": None, "summary": "This group has no active poll."}
+        )
+        menu = SchedulingMenu(io, session_state, scheduling, Mock(), groups, Mock())
+
+        menu._handle_poll_flow()
+
+        assert call(
+            "=== Meeting Polls & Suggestions Menu ===\nActive Group: Project (ID: 4)"
+        ) in io.print_output.call_args_list
 
     def test_VoteSendsEachDisplayedPreferenceWithItsSuggestionId(self):
         io, scheduling = Mock(), Mock()
