@@ -51,7 +51,8 @@ def test_status_shows_each_voter_once_without_printing_raw_poll_again():
 
     menu._show_poll_status("tok", 4, {"pollId": 7})
 
-    io.print_output.assert_any_call("Voted: user1@ilstu.edu, user2@ilstu.edu")
+    output = io.print_output.call_args.args[0]
+    assert "\n\nVoted: user1@ilstu.edu, user2@ilstu.edu\nNot voted: none" in output
     scheduling.handleGetPollStatus.assert_not_called()
 
 
