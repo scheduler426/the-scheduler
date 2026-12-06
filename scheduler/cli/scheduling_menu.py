@@ -61,6 +61,13 @@ class SchedulingMenu(BaseMenu):
         if group_id is None:
             return
 
+        active_name = self.session_state.get_active_group_name()
+        name_part = f"{active_name} " if active_name else ""
+        active_label = f"{name_part}(ID: {group_id})"
+        self.io.print_output(
+            f"=== Meeting Polls & Suggestions Menu ===\nActive Group: {active_label}"
+        )
+
         details = self.scheduling_controller.handleGetActivePollDetails({"token": token, "groupId": group_id})
         if details.status != Response.OK:
             self.io.print_output(details.message or details.status)
