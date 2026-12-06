@@ -1,6 +1,6 @@
 # Tests for D3-2: view and edit my availability
 
-from datetime import datetime
+from datetime import date, datetime
 from unittest.mock import Mock
 
 import pytest
@@ -75,6 +75,17 @@ def test_time_slot_accepts_supported_group_cadences(groupCadence):
     )
 
     assert slot.groupCadence == groupCadence
+
+
+def test_time_slot_accepts_repeat_until_keyword():
+    slot = TimeSlot(
+        datetime(2027, 1, 5, 12),
+        datetime(2027, 1, 5, 13),
+        "weekly",
+        repeatUntil=date(2027, 2, 2),
+    )
+
+    assert slot.repeatUntil == date(2027, 2, 2)
 
 
 @pytest.mark.parametrize(

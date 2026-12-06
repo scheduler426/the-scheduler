@@ -32,7 +32,17 @@ class TimeSlot:
         cadence: str = ONCE,
         groupId: str | None = None,
         groupCadence: str | None = None,
+        repeatUntil: date | None = None,
     ):
+        if isinstance(groupId, (date, datetime)):
+            if repeatUntil is not None:
+                raise ValueError("Repeat through date was provided more than once")
+            repeatUntil = groupId
+            groupId = None
+        if isinstance(repeatUntil, datetime):
+            repeatUntil = repeatUntil.date()
+        if repeatUntil is not None and not isinstance(repeatUntil, date):
+            raise ValueError("Repeat through date must be a date")
         requireEndAfterStart(startTime, endTime)
         if cadence != self.ONCE and cadence not in self._PERIODS:
             raise ValueError(f"Unsupported cadence: {cadence}")

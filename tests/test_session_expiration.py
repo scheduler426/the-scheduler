@@ -19,6 +19,30 @@ def test_show_result_raises_session_expired_on_unauthenticated() -> None:
     io.print_output.assert_called_once_with("Your session has expired. Please log in again.")
 
 
+def test_logoutMenuDispatchesActiveTokenAndClearsSession() -> None:
+    io = Mock()
+    io.prompt_choice.return_value = 5
+    session_state = SessionState()
+    session_state.set_token("active-token")
+
+    auth_controller = Mock()
+    auth_controller.handleLogout.return_value = Response(Response.OK)
+    app = CLIApp(
+        io,
+        session_state,
+        Mock(),
+        Mock(),
+        Mock(),
+        Mock(),
+        auth_controller,
+    )
+
+    app._show_main_menu()
+
+    auth_controller.handleLogout.assert_called_once_with({"token": "active-token"})
+    assert not session_state.is_authenticated()
+
+
 def test_show_result_returns_false_for_other_errors() -> None:
     """When show_result gets a non-UNAUTHENTICATED error, it should return False without raising."""
     io = Mock()
