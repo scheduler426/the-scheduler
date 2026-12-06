@@ -86,6 +86,74 @@ def test_availability_schedule_groups_weekly_class_days():
     ]
 
 
+def test_availability_schedule_keeps_identified_same_time_weekly_series_separate():
+    menu = ProfileMenu(RecordingIO(), SessionState(), ScheduleController(), None)
+    slots = []
+    monday = datetime(2027, 1, 18, 12)
+    while monday.date() <= date(2027, 4, 19):
+        for start in (monday, monday + timedelta(days=2)):
+            slots.append(
+                {
+                    "startTime": start,
+                    "endTime": start.replace(hour=13),
+                    "cadence": "once",
+                    "groupId": "mw-series",
+                    "groupCadence": "weekly",
+                }
+            )
+        monday += timedelta(weeks=1)
+    for day in (5, 12, 19, 26):
+        start = datetime(2027, 1, day, 12)
+        slots.append(
+            {
+                "startTime": start,
+                "endTime": start.replace(hour=13),
+                "cadence": "once",
+                "groupId": "tuesday-series",
+                "groupCadence": "weekly",
+            }
+        )
+
+    assert menu._format_schedule_slots(slots) == [
+        "Cadence: weekly | First held: 2027-01-05 | Last held: 2027-01-26 | "
+        "Days: Tu | Time: 12:00 PM - 01:00 PM",
+        "Cadence: weekly | First held: 2027-01-18 | Last held: 2027-04-21 | "
+        "Days: M/W | Time: 12:00 PM - 01:00 PM",
+    ]
+
+
+def test_identified_one_time_slot_does_not_extend_weekly_series():
+    menu = ProfileMenu(RecordingIO(), SessionState(), ScheduleController(), None)
+    weekly_dates = [datetime(2027, 1, day, 12) for day in (5, 12, 19, 26)]
+    slots = [
+        {
+            "startTime": start,
+            "endTime": start.replace(hour=13),
+            "cadence": "once",
+            "groupId": "tuesday-series",
+            "groupCadence": "weekly",
+        }
+        for start in weekly_dates
+    ]
+    one_time = datetime(2027, 1, 18, 12)
+    slots.append(
+        {
+            "startTime": one_time,
+            "endTime": one_time.replace(hour=13),
+            "cadence": "once",
+            "groupId": "single-event",
+            "groupCadence": "once",
+        }
+    )
+
+    assert menu._format_schedule_slots(slots) == [
+        "Cadence: weekly | First held: 2027-01-05 | Last held: 2027-01-26 | "
+        "Days: Tu | Time: 12:00 PM - 01:00 PM",
+        "Cadence: once | First held: 2027-01-18 | Last held: 2027-01-18 | "
+        "Days: M | Time: 12:00 PM - 01:00 PM",
+    ]
+
+
 def test_availability_schedule_infers_daily_and_shows_unbounded_recurrence():
     io = RecordingIO()
     menu = ProfileMenu(io, SessionState(), ScheduleController(), None)
@@ -348,18 +416,15 @@ def test_adding_a_slot_and_saving_appends_without_replacing_existing_schedule():
 
     menu._handle_manual_edit_schedule("test-token")
 
-    user_controller.handleAddScheduleSlots.assert_called_once_with(
-        {
-            "token": "test-token",
-            "slots": [
-                {
-                    "startTime": datetime(2026, 12, 10, 9),
-                    "endTime": datetime(2026, 12, 10, 10),
-                    "cadence": "once",
-                }
-            ],
-        }
-    )
+    saved_request = user_controller.handleAddScheduleSlots.call_args.args[0]
+    assert saved_request["token"] == "test-token"
+    assert len(saved_request["slots"]) == 1
+    saved_slot = saved_request["slots"][0]
+    assert saved_slot["startTime"] == datetime(2026, 12, 10, 9)
+    assert saved_slot["endTime"] == datetime(2026, 12, 10, 10)
+    assert saved_slot["cadence"] == "once"
+    assert saved_slot["groupCadence"] == "once"
+    assert saved_slot["groupId"].startswith("manual:sha256:")
     user_controller.handleUpdateSchedule.assert_not_called()
 
 
@@ -381,19 +446,65 @@ def test_adding_and_removing_a_slot_then_saving_uses_full_replace():
 
     menu._handle_manual_edit_schedule("test-token")
 
+    saved_request = user_controller.handleUpdateSchedule.call_args.args[0]
+    assert saved_request["token"] == "test-token"
+    assert len(saved_request["slots"]) == 1
+    saved_slot = saved_request["slots"][0]
+    assert saved_slot["startTime"] == datetime(2026, 12, 10, 9)
+    assert saved_slot["endTime"] == datetime(2026, 12, 10, 10)
+    assert saved_slot["cadence"] == "once"
+    assert saved_slot["groupCadence"] == "once"
+    assert saved_slot["groupId"].startswith("manual:sha256:")
+    user_controller.handleAddScheduleSlots.assert_not_called()
+
+
+def test_removing_group_preserves_ids_on_remaining_slots():
+    io = Mock()
+    io.prompt_choice.side_effect = [2, 3]
+    io.prompt_optional_int.return_value = 1
+    user_controller = Mock()
+    user_controller.fetchScheduleSlots.return_value = [
+        TimeSlot(
+            datetime(2027, 1, 4, 12),
+            datetime(2027, 1, 4, 13),
+            "once",
+            "removed-series",
+            "weekly",
+        ),
+        TimeSlot(
+            datetime(2027, 1, 5, 12),
+            datetime(2027, 1, 5, 13),
+            "once",
+            "surviving-series",
+            "weekly",
+        ),
+        TimeSlot(
+            datetime(2027, 1, 6, 12),
+            datetime(2027, 1, 6, 13),
+            "once",
+            "removed-series",
+            "weekly",
+        ),
+    ]
+    user_controller.handleUpdateSchedule.return_value = Response(Response.OK, data={})
+    menu = ProfileMenu(io, SessionState(), user_controller, Mock())
+
+    menu._handle_manual_edit_schedule("test-token")
+
     user_controller.handleUpdateSchedule.assert_called_once_with(
         {
             "token": "test-token",
             "slots": [
                 {
-                    "startTime": datetime(2026, 12, 10, 9),
-                    "endTime": datetime(2026, 12, 10, 10),
+                    "startTime": datetime(2027, 1, 5, 12),
+                    "endTime": datetime(2027, 1, 5, 13),
                     "cadence": "once",
+                    "groupId": "surviving-series",
+                    "groupCadence": "weekly",
                 }
             ],
         }
     )
-    user_controller.handleAddScheduleSlots.assert_not_called()
 
 
 def test_adding_weekly_blocked_slot_matches_view_availability_format():
@@ -418,6 +529,35 @@ def test_adding_weekly_blocked_slot_matches_view_availability_format():
         "Last held: 2027-04-29 | Days: Tu/Th | Time: 09:35 AM - 10:50 AM"
     ) in printed
     user_controller.handleUpdateSchedule.assert_not_called()
+
+
+def test_saving_manual_weekly_occurrences_assigns_one_shared_group_id():
+    io = Mock()
+    io.prompt_choice.side_effect = [1, 1, 3]
+    io.prompt_until_valid.side_effect = [
+        date(2027, 1, 5),
+        date(2027, 1, 19),
+        [1],
+        time(12, 0),
+        time(13, 0),
+    ]
+    user_controller = Mock()
+    user_controller.fetchScheduleSlots.return_value = []
+    user_controller.handleAddScheduleSlots.return_value = Response(Response.OK, data={})
+    menu = ProfileMenu(io, SessionState(), user_controller, Mock())
+
+    menu._handle_manual_edit_schedule("test-token")
+
+    request = user_controller.handleAddScheduleSlots.call_args.args[0]
+    addedSlots = request["slots"]
+    assert [slot["startTime"] for slot in addedSlots] == [
+        datetime(2027, 1, 5, 12),
+        datetime(2027, 1, 12, 12),
+        datetime(2027, 1, 19, 12),
+    ]
+    assert all(slot["cadence"] == "once" for slot in addedSlots)
+    assert {slot["groupCadence"] for slot in addedSlots} == {"weekly"}
+    assert len({slot["groupId"] for slot in addedSlots}) == 1
 
 
 def test_adding_once_blocked_slot_matches_view_availability_format():

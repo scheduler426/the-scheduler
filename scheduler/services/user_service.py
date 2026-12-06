@@ -128,8 +128,8 @@ class UserService:
     def addBlockedScheduleSlots(self, userId: int, newSlots: Iterable[TimeSlot]) -> None:
         """Add newSlots (blocked/unavailable time) to the user's existing schedule instead of replacing it.
 
-        A new slot identical to one already saved (same start, end, and
-        cadence) is skipped rather than stored twice.
+        A new slot identical to one already saved (same start, end, cadence,
+        and event group) is skipped rather than stored twice.
         """
         if self._scheduleRepo is None:
             raise RuntimeError("AvailabilityScheduleRepository is required to save a schedule")
@@ -146,7 +146,7 @@ class UserService:
 
     @staticmethod
     def _slotKey(slot: TimeSlot) -> tuple:
-        return (slot.startTime, slot.endTime, slot.cadence)
+        return (slot.startTime, slot.endTime, slot.cadence, slot.groupId, slot.groupCadence)
 
     def importIcsCalendar(self, userId: int, fileName: str, rawFileBytes: bytes) -> list[str]:
         """Add the events in a calendar file to the user's existing schedule.

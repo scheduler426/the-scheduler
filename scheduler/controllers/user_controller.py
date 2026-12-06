@@ -83,7 +83,13 @@ class UserController:
         slots = self._userService.getAvailabilitySchedule(session.userId).retrieveAvailabilitySchedule()
         return {
             "slots": [
-                {"startTime": slot.startTime, "endTime": slot.endTime, "cadence": slot.cadence}
+                {
+                    "startTime": slot.startTime,
+                    "endTime": slot.endTime,
+                    "cadence": slot.cadence,
+                    "groupId": slot.groupId,
+                    "groupCadence": slot.groupCadence,
+                }
                 for slot in slots
             ]
         }
@@ -109,7 +115,15 @@ class UserController:
             for key in ("startTime", "endTime", "cadence"):
                 if slot.get(key) is None:
                     raise ValueError(f"{key} is required")
-            slots.append(TimeSlot(slot["startTime"], slot["endTime"], slot["cadence"]))
+            slots.append(
+                TimeSlot(
+                    slot["startTime"],
+                    slot["endTime"],
+                    slot["cadence"],
+                    slot.get("groupId"),
+                    slot.get("groupCadence"),
+                )
+            )
         return slots
 
     def _uploadIcs(self, request: dict) -> str | None:

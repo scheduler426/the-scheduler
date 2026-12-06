@@ -16,8 +16,8 @@ class TimeSlot:
     """A start, an end, and a cadence of once, daily, or weekly.
 
     A recurring slot must be shorter than one period. Repeats are counted
-    from this slot's own start. Callers store the slot; this class only
-    compares times.
+    from this slot's own start. Optional group metadata preserves the source
+    event for expanded one-time occurrences; overlap behavior ignores it.
     """
     ONCE = "once"
     DAILY = "daily"
@@ -25,17 +25,34 @@ class TimeSlot:
     _PERIODS = {DAILY: timedelta(days=1), WEEKLY: timedelta(weeks=1)}
     _REFERENCE = datetime(2000, 1, 3)
 
-    def __init__(self, startTime: datetime, endTime: datetime, cadence: str = ONCE, repeatUntil: date | None = None):
+    def __init__(
+        self,
+        startTime: datetime,
+        endTime: datetime,
+        cadence: str = ONCE,
+        groupId: str | None = None,
+        groupCadence: str | None = None,
+    ):
         requireEndAfterStart(startTime, endTime)
         if cadence != self.ONCE and cadence not in self._PERIODS:
             raise ValueError(f"Unsupported cadence: {cadence}")
         if cadence in self._PERIODS and endTime - startTime > self._PERIODS[cadence]:
             raise ValueError("A recurring slot cannot be longer than its cadence period")
+        if groupId is not None and (not isinstance(groupId, str) or not groupId.strip()):
+            raise ValueError("A group identifier must be a non-empty string")
+        if groupCadence is not None and groupCadence not in (self.ONCE, *self._PERIODS):
+            raise ValueError(f"Unsupported group cadence: {groupCadence}")
+        if groupCadence is not None and groupId is None:
+            raise ValueError("A group cadence requires a group identifier")
+        if groupId is not None and groupCadence is None:
+            raise ValueError("A group identifier requires a group cadence")
         if repeatUntil is not None and (cadence == self.ONCE or repeatUntil < startTime.date()):
             raise ValueError("Repeat through date must be on or after a recurring slot's start date")
         self.startTime = startTime
         self.endTime = endTime
         self._cadence = cadence
+        self.groupId = groupId
+        self.groupCadence = groupCadence
         self.repeatUntil = repeatUntil
 
     @property

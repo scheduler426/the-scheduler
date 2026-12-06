@@ -22,7 +22,8 @@ class AvailabilityScheduleRepository:
     def findByUserId(self, userId: int) -> AvailabilitySchedule:
         """Return the user's slots, or an empty schedule when none are stored."""
         rows = self._db.sql(
-            "SELECT startTime, endTime, cadence FROM availabilitySlots WHERE userId = ? ORDER BY startTime",
+            "SELECT startTime, endTime, cadence, groupId, groupCadence "
+            "FROM availabilitySlots WHERE userId = ? ORDER BY startTime",
             [userId],
         ).fetchall()
         return AvailabilitySchedule(userId, (TimeSlot(*row) for row in rows))
@@ -39,6 +40,15 @@ class AvailabilityScheduleRepository:
         self._db.sql("DELETE FROM availabilitySlots WHERE userId = ?", [schedule.userId])
         for slot in schedule.retrieveAvailabilitySchedule():
             self._db.sql(
-                "INSERT INTO availabilitySlots (userId, startTime, endTime, cadence) VALUES (?, ?, ?, ?)",
-                [schedule.userId, slot.startTime, slot.endTime, slot.cadence],
+                "INSERT INTO availabilitySlots "
+                "(userId, startTime, endTime, cadence, groupId, groupCadence) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                [
+                    schedule.userId,
+                    slot.startTime,
+                    slot.endTime,
+                    slot.cadence,
+                    slot.groupId,
+                    slot.groupCadence,
+                ],
             )
