@@ -6,8 +6,10 @@ from datetime import time
 
 from scheduler.controllers.response import Response, respond
 from scheduler.domain.meeting_poll import MeetingPoll
+from scheduler.domain.time_slot import TimeSlot
 from scheduler.services.authentication_service import AuthenticationService
 from scheduler.services.meeting_suggestion_service import MeetingSuggestionService
+from scheduler.slot_formatting import format_slot_details
 
 
 class SchedulingController:
@@ -46,24 +48,99 @@ class SchedulingController:
         unvoted = self._suggestionService.getUnvotedMembers(poll.groupId, session.userId)
         return self._statusData(poll, unvoted)
 
-    def formatPollDetails(self, poll: MeetingPoll, status: dict | None = None) -> str:
+    def formatPollDetails(
+        self,
+        poll: MeetingPoll,
+        status: dict | None = None,
+        *,
+        compactSuggestions: bool = False,
+    ) -> str:
         """Turn a poll into the text a menu can print. status adds who has not voted."""
         lines = [
             f"Poll {poll.pollId} for group {poll.groupId}",
-            f"Closes: {poll.closesAt}",
+            f"Closes: {poll.closesAt:%Y-%m-%d %H:%M}",
             f"Active: {poll.isActive}",
             "Suggestions:",
         ]
         tally = poll.voteTally
-        for suggestionId, slot in poll.suggestions.items():
-            repeat = f", repeats through {slot.repeatUntil}" if slot.repeatUntil else ""
-            lines.append(
-                f"  {suggestionId}: {slot.startTime} to {slot.endTime} ({slot.cadence}{repeat}), tally {tally.get(suggestionId, 0)}"
-            )
+        suggestions = list(poll.suggestions.items())
+        if compactSuggestions:
+            lines.extend(self._formatCompactSuggestions(suggestions, tally))
+        else:
+            for index, (suggestionId, slot) in enumerate(suggestions):
+                if index:
+                    lines.append("")
+                lines.extend(self._formatSuggestion(suggestionId, slot))
+                lines.append(f"  tally: {tally.get(suggestionId, 0)}")
         if status is not None:
             waiting = ", ".join(member["email"] for member in status.get("unvotedMembers", [])) or "none"
             lines.append(f"Not voted: {waiting}")
         return "\n".join(lines)
+
+    def formatTopSuggestions(self, poll: MeetingPoll) -> str:
+        """Format up to three suggestions by tally, retaining poll order for ties."""
+        tally = poll.voteTally
+        ordered = sorted(
+            poll.suggestions.items(),
+            key=lambda item: -tally.get(item[0], 0),
+        )[:3]
+        lines = ["Top 3 suggestions:"]
+        if not ordered:
+            lines.append("  (none)")
+        lines.extend(self._formatCompactSuggestions(ordered, tally))
+        return "\n".join(lines)
+
+    @classmethod
+    def _formatCompactSuggestions(
+        cls,
+        suggestions: list[tuple[int, TimeSlot]],
+        tally: dict[int, float],
+    ) -> list[str]:
+        fields = [
+            (suggestionId, *cls._compactSuggestionFields(slot), tally.get(suggestionId, 0))
+            for suggestionId, slot in suggestions
+        ]
+        if not fields:
+            return []
+        widths = [
+            max(len(f"suggestionId: {row[0]}") for row in fields),
+            max(len(row[1]) for row in fields),
+            max(len(row[2]) for row in fields),
+            max(len(row[3]) for row in fields),
+        ]
+        lines = []
+        for suggestionId, weekdayTime, cadence, dateRange, score in fields:
+            suggestionLabel = f"suggestionId: {suggestionId:>{widths[0] - len('suggestionId: ')}}"
+            lines.append(
+                f"  {suggestionLabel}; {weekdayTime:<{widths[1]}}; "
+                f"{cadence:<{widths[2]}}; {dateRange:<{widths[3]}}; tally: {score}"
+            )
+        return lines
+
+    @staticmethod
+    def _compactSuggestionFields(slot: TimeSlot) -> tuple[str, str, str]:
+        weekday = slot.startTime.strftime("%A")
+        if slot.cadence == TimeSlot.WEEKLY:
+            weekday += "s"
+        elif slot.cadence == TimeSlot.DAILY:
+            weekday = "Daily"
+        lastOccurrence = slot.lastOccurrenceDate
+        if slot.cadence == TimeSlot.ONCE:
+            dateRange = f"Date: {slot.startTime.date().isoformat()}"
+        else:
+            dateRange = (
+                f"From {slot.startTime.date().isoformat()} to "
+                f"{lastOccurrence.isoformat() if lastOccurrence else 'Ongoing'}"
+            )
+        return (
+            f"{weekday}, {slot.startTime:%H:%M} to {slot.endTime:%H:%M}",
+            slot.cadence,
+            dateRange,
+        )
+
+    @staticmethod
+    def _formatSuggestion(suggestionId: int, slot: TimeSlot) -> list[str]:
+        return [f"  suggestionId: {suggestionId}", *format_slot_details(slot)]
 
     def _generateSuggestions(self, request: dict) -> dict:
         session = self._authService.requireSession(request.get("token"))
@@ -152,7 +229,10 @@ class SchedulingController:
         poll = self._suggestionService.findActivePoll(groupId, session.userId)
         if poll is None:
             return None
-        return {"poll": self._pollData(poll), "summary": self.formatPollDetails(poll)}
+        return {
+            "poll": self._pollData(poll),
+            "summary": self.formatPollDetails(poll, compactSuggestions=True),
+        }
 
     def _statusData(self, poll: MeetingPoll, unvoted: list) -> dict:
         data = self._pollData(poll)
