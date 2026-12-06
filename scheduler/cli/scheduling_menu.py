@@ -19,6 +19,7 @@ from scheduler.domain.field_rules import (
     requirePositiveCount,
     requireTime,
 )
+from scheduler.slot_formatting import format_slot_details
 
 
 class SchedulingMenu(BaseMenu):
@@ -146,22 +147,22 @@ class SchedulingMenu(BaseMenu):
             self.io.print_output("Suggestion generation cancelled.")
             return
         cadence = {1: "once", 2: "daily", 3: "weekly"}[cadence_choice]
-        show_result(
-            self.io,
-            self.scheduling_controller.handleGenerateSuggestions(
-                {
-                    "token": token,
-                    "groupId": group_id,
-                    "searchStartDate": start_date,
-                    "searchEndDate": end_date_value,
-                    "dailyStartTime": daily_start,
-                    "dailyEndTime": daily_end,
-                    "durationMinutes": duration,
-                    "cadence": cadence,
-                }
-            ),
-            "Suggestions generated.",
+        response = self.scheduling_controller.handleGenerateSuggestions(
+            {
+                "token": token,
+                "groupId": group_id,
+                "searchStartDate": start_date,
+                "searchEndDate": end_date_value,
+                "dailyStartTime": daily_start,
+                "dailyEndTime": daily_end,
+                "durationMinutes": duration,
+                "cadence": cadence,
+            }
         )
+        if response.status != Response.OK or response.data is None or response.message:
+            show_result(self.io, response, "Suggestions generated.")
+            return
+        self.io.print_output(self._format_generated_poll(response.data))
 
     def _vote(self, token: str, poll: dict | None) -> None:
         if not poll:
@@ -180,8 +181,12 @@ class SchedulingMenu(BaseMenu):
         )
         for idx, slot in enumerate(slots, start=1):
             self.io.print_output(
-                f"Option {idx} of {len(slots)}: [Suggestion ID: {slot['suggestionId']}] "
-                f"{slot['startTime']} to {slot['endTime']} ({slot['cadence']})"
+                "\n".join(
+                    [
+                        f"Option {idx} of {len(slots)}:",
+                        *self._format_suggestion(slot),
+                    ]
+                )
             )
             pref_idx = self.io.prompt_choice(
                 [
@@ -218,15 +223,17 @@ class SchedulingMenu(BaseMenu):
         ok, status = self._call(lambda: self.scheduling_controller.fetchPollStatus(token, active_poll.pollId))
         if not ok:
             return
-        self.io.print_output(self.scheduling_controller.formatPollDetails(active_poll, status))
         ok, members = self._call(lambda: self.membership_controller.fetchGroupMembers(token, group_id))
         if not ok:
             return
         voted_ids = set(status.get("alreadyVoted", []))
         voted_emails = [member.email for member in members if member.userId in voted_ids]
-        self.io.print_output(f"Voted: {', '.join(voted_emails) or 'none'}")
-
         pending_emails = [member["email"] for member in status.get("unvotedMembers", [])]
+        self.io.print_output(
+            f"{self.scheduling_controller.formatPollDetails(active_poll, compactSuggestions=True)}\n\n"
+            f"Voted: {', '.join(voted_emails) or 'none'}\n"
+            f"Not voted: {', '.join(pending_emails) or 'none'}"
+        )
         if not pending_emails:
             return
         follow_choice = self.io.prompt_choice(["Send Email Reminder to Pending Voters", "Back"])
@@ -262,18 +269,66 @@ class SchedulingMenu(BaseMenu):
         ok, status = self._call(lambda: self.scheduling_controller.fetchPollStatus(token, active_poll.pollId))
         if not ok:
             return
-        self.io.print_output(self.scheduling_controller.formatPollDetails(active_poll, status))
+        self.io.print_output(
+            f"{self.scheduling_controller.formatPollDetails(active_poll, status, compactSuggestions=True)}\n\n"
+            f"{self.scheduling_controller.formatTopSuggestions(active_poll)}\n"
+        )
         suggestion_id = self.io.prompt_optional_int("Winning Suggestion ID")
         if suggestion_id is None:
             self.io.print_output("Meeting finalization cancelled.")
             return
-        show_result(
-            self.io,
-            self.scheduling_controller.handleFinalizeMeeting(
-                {"token": token, "groupId": group_id, "suggestionId": suggestion_id}
-            ),
-            "Meeting finalized.",
+        response = self.scheduling_controller.handleFinalizeMeeting(
+            {"token": token, "groupId": group_id, "suggestionId": suggestion_id}
         )
+        if response.status != Response.OK or response.data is None or response.message:
+            show_result(self.io, response, "Meeting finalized.")
+            return
+        self.io.print_output(self._format_finalized_meeting(response.data))
+
+    @staticmethod
+    def _format_suggestion(slot: dict, tally=None) -> list[str]:
+        lines = [f"  suggestionId: {slot['suggestionId']}", *format_slot_details(slot)]
+        if tally is not None:
+            lines.append(f"  tally: {tally}")
+        return lines
+
+    def _format_generated_poll(self, poll: dict) -> str:
+        lines = [
+            f"Poll {poll['pollId']} for group {poll['groupId']}",
+            f"Closes: {poll['closesAt']:%Y-%m-%d %H:%M}",
+            f"Active: {poll['isActive']}",
+            "Suggestions:",
+        ]
+        suggestions = poll.get("suggestions", [])
+        if not suggestions:
+            lines.append("  (none)")
+        for index, slot in enumerate(suggestions):
+            if index:
+                lines.append("")
+            lines.extend(self._format_suggestion(slot))
+        return "\n".join(lines)
+
+    @staticmethod
+    def _format_scheduled_slots(slots: list[dict]) -> list[str]:
+        lines = ["Scheduled Slots:"]
+        if not slots:
+            lines.append("  (none)")
+            return lines
+        for index, slot in enumerate(slots):
+            if index:
+                lines.append("")
+            lines.extend(format_slot_details(slot))
+        return lines
+
+    def _format_finalized_meeting(self, meeting: dict) -> str:
+        lines = [
+            f"meetingId: {meeting['meetingId']}",
+            f"groupId: {meeting['groupId']}",
+            f"meetingName: {meeting['meetingName']}",
+            f"status: {meeting['status']}",
+            *self._format_scheduled_slots(meeting["scheduledSlots"]),
+        ]
+        return "\n".join(lines)
 
     def _handle_meetings_flow(self) -> None:
         token = self.session_state.get_token()
@@ -289,7 +344,7 @@ class SchedulingMenu(BaseMenu):
             ]
         )
         if choice == 1:
-            show_result(self.io, self.meeting_controller.handleGetMyMeetings({"token": token}))
+            self._show_my_meetings(token)
         elif choice == 2:
             self._export_meeting(token)
         elif choice == 3:
@@ -309,6 +364,30 @@ class SchedulingMenu(BaseMenu):
                 return meeting_id
             self.io.print_output(f"Meeting ID {meeting_id} does not exist.")
 
+    def _show_my_meetings(self, token: str) -> bool:
+        response = self.meeting_controller.handleGetMyMeetings({"token": token})
+        if response.status != Response.OK:
+            return show_result(self.io, response)
+        meetings = response.data or []
+        if not meetings:
+            self.io.print_output("(none)")
+            return True
+
+        ok, groups = self._call(lambda: self.group_controller.fetchUserGroups(token))
+        group_names = {group.groupId: group.groupName for group in groups} if ok else {}
+        displayed = []
+        for meeting in meetings:
+            lines = [
+                f"meetingId: {meeting['meetingId']}",
+                f"groupId: {meeting['groupId']}",
+                f"groupName: {group_names.get(meeting['groupId'], 'unavailable')}",
+                f"status: {meeting['status']}",
+                *self._format_scheduled_slots(meeting["scheduledSlots"]),
+            ]
+            displayed.append("\n".join(lines))
+        self.io.print_output("\n\n".join(displayed))
+        return True
+
     def _export_meeting(self, token: str) -> None:
         ok, meetings = self._call(lambda: self.meeting_controller.fetchUserMeetings(token))
         if not ok:
@@ -316,7 +395,7 @@ class SchedulingMenu(BaseMenu):
         if not meetings:
             self.io.print_output("No scheduled meetings found to export.")
             return
-        if not show_result(self.io, self.meeting_controller.handleGetMyMeetings({"token": token})):
+        if not self._show_my_meetings(token):
             return
         meeting_id = self._prompt_meeting_id(meetings, "Meeting ID")
         if meeting_id is None:
@@ -350,7 +429,7 @@ class SchedulingMenu(BaseMenu):
         if not meetings:
             self.io.print_output("No scheduled meetings found to share.")
             return
-        show_result(self.io, self.meeting_controller.handleGetMyMeetings({"token": token}))
+        self._show_my_meetings(token)
         share_scope = self.io.prompt_choice(
             [
                 "Share All Scheduled Meetings",
@@ -394,7 +473,7 @@ class SchedulingMenu(BaseMenu):
         if not meetings:
             self.io.print_output("No scheduled meetings found to set a reminder for.")
             return
-        if not show_result(self.io, self.meeting_controller.handleGetMyMeetings({"token": token})):
+        if not self._show_my_meetings(token):
             return
         meeting_id = self._prompt_meeting_id(meetings, "Meeting ID")
         if meeting_id is None:
@@ -424,7 +503,7 @@ class SchedulingMenu(BaseMenu):
             self.io.print_output("No scheduled meetings found to report a conflict for.")
             return
 
-        show_result(self.io, self.meeting_controller.handleGetMyMeetings({"token": token}))
+        self._show_my_meetings(token)
         meeting_id = self._prompt_meeting_id(meetings, "Meeting ID with conflict")
         if meeting_id is None:
             self.io.print_output("Conflict report cancelled.")
@@ -458,7 +537,7 @@ class SchedulingMenu(BaseMenu):
             self.io.print_output("No scheduled meetings found to cancel.")
             return
 
-        show_result(self.io, self.meeting_controller.handleGetMyMeetings({"token": token}))
+        self._show_my_meetings(token)
         meeting_id = self._prompt_meeting_id(meetings, "Meeting ID to cancel")
         if meeting_id is None:
             self.io.print_output("Meeting cancellation aborted.")
