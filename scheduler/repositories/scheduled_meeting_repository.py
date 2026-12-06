@@ -45,13 +45,13 @@ class ScheduledMeetingRepository:
         self._db.sql("DELETE FROM meetingSlots WHERE meetingId = ?", [meetingId])
         for slot in meeting.scheduledSlots:
             self._db.sql(
-                "INSERT INTO meetingSlots (meetingId, startTime, endTime, cadence) VALUES (?, ?, ?, ?)",
-                [meetingId, slot.startTime, slot.endTime, slot.cadence],
+                "INSERT INTO meetingSlots (meetingId, startTime, endTime, cadence, repeatUntil) VALUES (?, ?, ?, ?, ?)",
+                [meetingId, slot.startTime, slot.endTime, slot.cadence, slot.repeatUntil],
             )
         return meetingId
 
     def _meetingFromRow(self, row: Sequence) -> ScheduledMeeting:
         slotRows = self._db.sql(
-            "SELECT startTime, endTime, cadence FROM meetingSlots WHERE meetingId = ? ORDER BY startTime", [row[0]]
+            "SELECT startTime, endTime, cadence, repeatUntil FROM meetingSlots WHERE meetingId = ? ORDER BY startTime", [row[0]]
         ).fetchall()
         return ScheduledMeeting(row[0], row[1], row[2], (TimeSlot(*slot) for slot in slotRows), row[3])

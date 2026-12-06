@@ -45,10 +45,12 @@ class IcsParser(CalendarParser):
             return None
 
     def endTimeDate(self, value: str):
-        try:
-            return datetime.strptime(value.strip().rstrip("Z"), "%Y%m%d")
-        except ValueError:
-            return None
+        for format in ("%Y%m%d", "%Y%m%dT%H%M%S"):
+            try:
+                return datetime.strptime(value.strip().rstrip("Z"), format)
+            except ValueError:
+                continue
+        return None
 
     @staticmethod
     def _parseUntil(value: str) -> date | datetime:

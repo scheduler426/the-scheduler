@@ -10,7 +10,7 @@ With no close time, the poll closes in two days.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Iterable, Iterator, Optional
 
 from scheduler.domain.field_rules import requireCadence, requirePositiveCount, requireWindowEnd
@@ -39,20 +39,34 @@ class MeetingGenerator:
 
     def setMeetingConstraints(
         self,
-        windowStart: datetime,
-        windowEnd: datetime,
+        windowStart: datetime | None = None,
+        windowEnd: datetime | None = None,
         durationMinutes: int = 60,
         stepMinutes: int = 30,
         maxSuggestions: int = 5,
         pollClosesAt: Optional[datetime] = None,
         cadence: str = "weekly", 
+        searchStartDate: date | None = None,
+        searchEndDate: date | None = None,
+        dailyStartTime: time = time(9),
+        dailyEndTime: time = time(22),
     ) -> None:
-        """Remember the window, length, step, suggestion cap, and optional close time."""
-        requireWindowEnd(windowStart, windowEnd)
+        """Remember either a legacy continuous window or dates with daily hours."""
         requirePositiveCount(durationMinutes)
         requirePositiveCount(stepMinutes)
         requirePositiveCount(maxSuggestions)
         cadence = requireCadence(cadence)
+        if searchStartDate is not None or searchEndDate is not None:
+            if type(searchStartDate) is not date or type(searchEndDate) is not date:
+                raise ValueError("Search start and end dates are required")
+            if searchEndDate < searchStartDate:
+                raise ValueError("Search end date must be on or after start date")
+            if type(dailyStartTime) is not time or type(dailyEndTime) is not time or dailyEndTime <= dailyStartTime:
+                raise ValueError("Daily end time must be after daily start time")
+            if timedelta(minutes=durationMinutes) > datetime.combine(searchStartDate, dailyEndTime) - datetime.combine(searchStartDate, dailyStartTime):
+                raise ValueError("Meeting length must fit within the daily hours")
+        else:
+            requireWindowEnd(windowStart, windowEnd)
         self._constraints = {
             "windowStart": windowStart,
             "windowEnd": windowEnd,
@@ -61,6 +75,11 @@ class MeetingGenerator:
             "maxSuggestions": maxSuggestions,
             "pollClosesAt": pollClosesAt,
             "cadence": cadence,
+            "searchStartDate": searchStartDate,
+            "searchEndDate": searchEndDate,
+            "dailyStartTime": dailyStartTime,
+            "dailyEndTime": dailyEndTime,
+            "repeatUntil": searchEndDate if searchStartDate is not None and cadence != "once" else None,
         }
 
     def generateMeetingSuggestions(self, availabilitySchedules: Iterable[AvailabilitySchedule]) -> list[TimeSlot]:
@@ -74,8 +93,20 @@ class MeetingGenerator:
             if schedules and score == len(schedules):
                 scored.append((score, candidate))
         scored.sort(key=lambda entry: (-entry[0], entry[1].startTime))
+        if self._constraints["searchStartDate"] is not None:
+            byDate: dict[date, list[TimeSlot]] = {}
+            for _, candidate in scored:
+                byDate.setdefault(candidate.startTime.date(), []).append(candidate)
+            ordered = (
+                candidates[index]
+                for index in range(max((len(candidates) for candidates in byDate.values()), default=0))
+                for candidates in byDate.values()
+                if index < len(candidates)
+            )
+        else:
+            ordered = (candidate for _, candidate in scored)
         chosen: list[TimeSlot] = []
-        for _, candidate in scored:
+        for candidate in ordered:
             if len(chosen) == self._constraints["maxSuggestions"]:
                 break
             if not any(candidate.overlaps(existing) for existing in chosen):
@@ -90,6 +121,22 @@ class MeetingGenerator:
         return MeetingPoll(None, groupId, closesAt or datetime.now() + self.DEFAULT_POLL_DURATION, True, suggestions)
 
     def _candidateSlots(self) -> Iterator[TimeSlot]:
+        if self._constraints["searchStartDate"] is not None:
+            day = self._constraints["searchStartDate"]
+            lastDay = self._constraints["searchEndDate"]
+            if self._constraints["cadence"] == "daily":
+                lastDay = day
+            elif self._constraints["cadence"] == "weekly":
+                lastDay = min(lastDay, day + timedelta(days=6))
+            duration = self._constraints["duration"]
+            while day <= lastDay:
+                current = datetime.combine(day, self._constraints["dailyStartTime"])
+                dailyEnd = datetime.combine(day, self._constraints["dailyEndTime"])
+                while current + duration <= dailyEnd:
+                    yield TimeSlot(current, current + duration, self._constraints["cadence"], self._constraints["repeatUntil"])
+                    current += self._constraints["step"]
+                day += timedelta(days=1)
+            return
         current = self._constraints["windowStart"]
         duration = self._constraints["duration"]
         cadence = self._constraints["cadence"]

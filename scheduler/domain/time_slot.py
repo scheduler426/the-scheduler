@@ -7,7 +7,7 @@ know which user or meeting it belongs to.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 from scheduler.domain.field_rules import requireEndAfterStart
 
@@ -46,11 +46,14 @@ class TimeSlot:
             raise ValueError("A group cadence requires a group identifier")
         if groupId is not None and groupCadence is None:
             raise ValueError("A group identifier requires a group cadence")
+        if repeatUntil is not None and (cadence == self.ONCE or repeatUntil < startTime.date()):
+            raise ValueError("Repeat through date must be on or after a recurring slot's start date")
         self.startTime = startTime
         self.endTime = endTime
         self._cadence = cadence
         self.groupId = groupId
         self.groupCadence = groupCadence
+        self.repeatUntil = repeatUntil
 
     @property
     def cadence(self) -> str:
@@ -63,6 +66,11 @@ class TimeSlot:
     def overlaps(self, other: TimeSlot) -> bool:
         """True when this slot and other share any time, including later repeats."""
         if self._isRecurring() and other._isRecurring():
+            if self.repeatUntil is not None or other.repeatUntil is not None:
+                finite = self if self.repeatUntil is not None else other
+                remaining = other if finite is self else self
+                lastStart = datetime.combine(finite.repeatUntil, time.max)
+                return any(remaining.overlaps(occurrence) for occurrence in finite._occurrencesWithin(finite.startTime, lastStart))
             return self._patternsOverlap(other)
         if self._isRecurring():
             return other.overlaps(self)
@@ -99,6 +107,8 @@ class TimeSlot:
         current = self.startTime + period * skipped
         occurrences = []
         while current <= rangeEnd:
+            if self.repeatUntil is not None and current.date() > self.repeatUntil:
+                break
             occurrences.append(TimeSlot(current, current + duration))
             current += period
         return occurrences

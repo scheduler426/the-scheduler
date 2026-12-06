@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, time
 from pathlib import Path
 
 from scheduler.cli.base_menu import BaseMenu
@@ -12,11 +13,11 @@ from scheduler.controllers.membership_controller import MembershipController
 from scheduler.controllers.response import Response
 from scheduler.controllers.scheduling_controller import SchedulingController
 from scheduler.domain.field_rules import (
-    requireCadence,
     requireConflictReason,
+    requireDate,
     requireDeliverableEmail,
     requirePositiveCount,
-    requireWindowEnd,
+    requireTime,
 )
 
 
@@ -93,37 +94,68 @@ class SchedulingMenu(BaseMenu):
             self._finalize(token, group_id, poll)
 
     def _generate_suggestions(self, token: str, group_id: int) -> None:
-        start = self.io.prompt_optional_date_time("Window Start")
-        if start is None:
-            self.io.print_output("Suggestion generation cancelled.")
-            return
-        end = self.io.prompt_optional_date_time(
-            "Window End",
-            validate=lambda value: requireWindowEnd(start, value),
+        start_date = self.io.prompt_until_valid(
+            "Search from date (YYYY-MM-DD, Enter to cancel)", requireDate, allow_empty=True
         )
-        if end is None:
+        if start_date is None:
             self.io.print_output("Suggestion generation cancelled.")
             return
-        duration = self.io.prompt_optional_int("Duration (minutes)", validate=requirePositiveCount)
+        def end_date(raw: str):
+            value = requireDate(raw)
+            if value < start_date:
+                raise ValueError("Search through date cannot be before search from date")
+            return value
+
+        end_date_value = self.io.prompt_until_valid(
+            "Search through date (YYYY-MM-DD, Enter to cancel)", end_date, allow_empty=True
+        )
+        if end_date_value is None:
+            self.io.print_output("Suggestion generation cancelled.")
+            return
+
+        daily_start = self.io.prompt_until_valid(
+            "Earliest meeting start each day (HH:MM, Enter for 09:00)", requireTime, allow_empty=True
+        ) or time(9)
+        def end_time(raw: str):
+            value = requireTime(raw)
+            if value <= daily_start:
+                raise ValueError("Latest meeting end must be after earliest start")
+            return value
+
+        while True:
+            daily_end = self.io.prompt_until_valid(
+                "Latest meeting end each day (HH:MM, Enter for 22:00)", end_time, allow_empty=True
+            ) or time(22)
+            if daily_end > daily_start:
+                break
+            self.io.print_output("Latest meeting end must be after earliest start.")
+
+        def meeting_length(value: int) -> None:
+            requirePositiveCount(value)
+            if value > (datetime.combine(start_date, daily_end) - datetime.combine(start_date, daily_start)).total_seconds() / 60:
+                raise ValueError("Meeting length must fit within the daily hours")
+
+        duration = self.io.prompt_optional_int("Meeting length (minutes)", validate=meeting_length)
         if duration is None:
             self.io.print_output("Suggestion generation cancelled.")
             return
-        cadence = self.io.prompt_until_valid(
-            "Cadence (once, daily, or weekly, or press Enter to cancel)",
-            requireCadence,
-            allow_empty=True,
+        cadence_choice = self.io.prompt_choice(
+            ["One-time meeting", "Repeat daily", "Repeat weekly", "Cancel"]
         )
-        if not cadence:
+        if cadence_choice == 4:
             self.io.print_output("Suggestion generation cancelled.")
             return
+        cadence = {1: "once", 2: "daily", 3: "weekly"}[cadence_choice]
         show_result(
             self.io,
             self.scheduling_controller.handleGenerateSuggestions(
                 {
                     "token": token,
                     "groupId": group_id,
-                    "windowStart": start,
-                    "windowEnd": end,
+                    "searchStartDate": start_date,
+                    "searchEndDate": end_date_value,
+                    "dailyStartTime": daily_start,
+                    "dailyEndTime": daily_end,
                     "durationMinutes": duration,
                     "cadence": cadence,
                 }
@@ -187,16 +219,18 @@ class SchedulingMenu(BaseMenu):
         if not ok:
             return
         self.io.print_output(self.scheduling_controller.formatPollDetails(active_poll, status))
-        show_result(self.io, self.scheduling_controller.handleGetPollStatus({"token": token, "groupId": group_id}))
+        ok, members = self._call(lambda: self.membership_controller.fetchGroupMembers(token, group_id))
+        if not ok:
+            return
+        voted_ids = set(status.get("alreadyVoted", []))
+        voted_emails = [member.email for member in members if member.userId in voted_ids]
+        self.io.print_output(f"Voted: {', '.join(voted_emails) or 'none'}")
 
         pending_emails = [member["email"] for member in status.get("unvotedMembers", [])]
         if not pending_emails:
             return
         follow_choice = self.io.prompt_choice(["Send Email Reminder to Pending Voters", "Back"])
         if follow_choice != 1:
-            return
-        ok, members = self._call(lambda: self.membership_controller.fetchGroupMembers(token, group_id))
-        if not ok:
             return
         target_ids = [member.userId for member in members if member.email in pending_emails]
         if not target_ids:
@@ -288,7 +322,7 @@ class SchedulingMenu(BaseMenu):
         if meeting_id is None:
             self.io.print_output("Export cancelled.")
             return
-        dest = self.io.prompt_string("Destination .ics Path (or press Enter to cancel)")
+        dest = self.io.prompt_string("Destination folder or .ics file path (or press Enter to cancel)")
         if not dest:
             self.io.print_output("Export cancelled.")
             return
@@ -296,12 +330,18 @@ class SchedulingMenu(BaseMenu):
         if result.status != Response.OK:
             self.io.print_output(result.message or result.status)
             return
-        try:
-            Path(dest).write_bytes(result.data["content"])
-        except OSError as error:
-            self.io.print_output(str(error))
+        target = Path(dest)
+        if target.is_dir():
+            target = target / result.data["fileName"]
+        elif target.suffix.lower() != ".ics":
+            self.io.print_output("Enter an existing folder or a file path ending in .ics.")
             return
-        self.io.print_output(f"Saved {result.data['fileName']} to {dest}.")
+        try:
+            target.write_bytes(result.data["content"])
+        except OSError as error:
+            self.io.print_output(f"Could not save the calendar to {target}: {error}")
+            return
+        self.io.print_output(f"Saved calendar to {target}.")
 
     def _share_meetings(self, token: str) -> None:
         ok, meetings = self._call(lambda: self.meeting_controller.fetchUserMeetings(token))
