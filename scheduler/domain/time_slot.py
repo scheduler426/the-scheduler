@@ -69,6 +69,17 @@ class TimeSlot:
     def cadence(self) -> str:
         return self._cadence
 
+    @property
+    def lastOccurrenceDate(self) -> date | None:
+        """Return the final scheduled date, or None when a recurring slot is ongoing."""
+        if not self._isRecurring():
+            return self.startTime.date()
+        if self.repeatUntil is None:
+            return None
+        periodDays = self._PERIODS[self._cadence].days
+        elapsedDays = (self.repeatUntil - self.startTime.date()).days
+        return self.startTime.date() + timedelta(days=(elapsedDays // periodDays) * periodDays)
+
     def getDuration(self) -> int:
         """Return the length of one occurrence in seconds."""
         return int((self.endTime - self.startTime).total_seconds())
