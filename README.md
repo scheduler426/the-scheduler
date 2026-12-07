@@ -18,18 +18,31 @@ python -m scheduler.cli
 
 This will start the CLI where you can log in, create an account, or reset your password.
 
+### Run the tests
+```bash
+python -m pytest -q --tb=short
+```
+
+This runs the project's pytest test suite.
+
 ### Configuration
 
-The application requires the following environment variable:
-- `SECRET_KEY`: A secret key used for signing session tokens and password reset tokens. Set this before running the app:
+Optional environment variables:
+- `SCHEDULER_SECRET`: Secret key used for signing session and password reset tokens. It defaults to `dev-secret`; set a different value for use outside local development:
   ```bash
-  $env:SECRET_KEY = "your-secret-key-here"  # PowerShell
-  export SECRET_KEY="your-secret-key-here"   # Bash
+  $env:SCHEDULER_SECRET = "your-secret-key-here"  # PowerShell
+  export SCHEDULER_SECRET="your-secret-key-here"   # Bash
   ```
-
-Optional:
+- `SCHEDULER_DB`: Database file path (defaults to `data/scheduler.duckdb`)
 - `GROUP_FILE_DIR`: Directory where group file attachments are stored (defaults to `data/group-files`)
-- `MAIL_HOST`: SMTP server for sending emails (if not set, emails are simulated)
+- `SCHEDULER_SMTP_HOST`: SMTP server host. Set this to `console` to print emails or to `resend` to use Resend.
+- `SCHEDULER_SMTP_PORT`: SMTP server port (defaults to `587`)
+- `SCHEDULER_SMTP_FROM`: Sender email address
+- `SCHEDULER_SMTP_USERNAME`: SMTP username
+- `SCHEDULER_SMTP_PASSWORD`: SMTP password
+- `RESEND_API_KEY`: Resend API key. `SCHEDULER_RESEND_API_KEY` is also supported.
+
+When no SMTP host or Resend API key is configured, emails are printed to the console instead of sent. The application also loads a `.env` file in the project root for these variables, provided they are not already set in the environment.
 
 ## Accounts
 
